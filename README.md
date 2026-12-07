@@ -4,7 +4,7 @@ Design and simulate concentric rotating discs, segmented tracks, and stationary 
 
 ## GitHub Pages
 
-The CI workflow publishes successful builds from `main` and the initial `editor` deployment branch. Set the repository's [Pages source](https://github.com/rjtg/rondell-editor/settings/pages) to **GitHub Actions**. The project URL is [rjtg.github.io/rondell-editor](https://rjtg.github.io/rondell-editor/).
+The CI workflow publishes successful builds from `main`. Set the repository's [Pages source](https://github.com/rjtg/rondell-editor/settings/pages) to **GitHub Actions**. The project URL is [rjtg.github.io/rondell-editor](https://rjtg.github.io/rondell-editor/).
 
 ## Quick start
 
