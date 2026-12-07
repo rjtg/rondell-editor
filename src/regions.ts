@@ -142,3 +142,24 @@ export function boundariesMeet(a: Region, b: Region): boolean {
   }
   return false
 }
+
+/** Intersect the horizontal diameter with the remaining substrate polygons. */
+export function horizontalSection(surface: Region): [number, number][] {
+  return surface.polygons.flatMap(polygon => {
+    const crossings: number[] = []
+    for (const ring of polygon) {
+      for (let index = 0; index < ring.length; index++) {
+        const [x1, y1] = ring[index]
+        const [x2, y2] = ring[(index + 1) % ring.length]
+        if ((y1 > 0) === (y2 > 0)) continue
+        crossings.push(x1 + (x2 - x1) * -y1 / (y2 - y1))
+      }
+    }
+    crossings.sort((a, b) => a - b)
+    const strips: [number, number][] = []
+    for (let index = 1; index < crossings.length; index += 2) {
+      if (crossings[index] - crossings[index - 1] > 1e-8) strips.push([crossings[index - 1], crossings[index]])
+    }
+    return strips
+  })
+}

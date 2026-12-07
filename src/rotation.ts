@@ -96,6 +96,9 @@ export class RotationSystem {
       if (motion.mode === 'independent') {
         turnsPerStep = fraction(BigInt(motion.direction), BigInt(motion.periodSteps))
         manualDisplacement = decimal(motion.manualAngleDeg)
+      } else if (motion.mode === 'indexed') {
+        turnsPerStep = fraction(BigInt(motion.direction), BigInt(motion.detents))
+        manualDisplacement = multiply(decimal(motion.indexOffset), fraction(360n * BigInt(motion.direction), BigInt(motion.detents)))
       } else if (motion.mode === 'coupled') {
         const driver = byId.get(motion.driverId)
         if (!driver || driver.rotation.mode === 'stationary') {
@@ -151,4 +154,13 @@ export class RotationSystem {
       (period, entry) => period / gcd(period, entry.repetitionSteps) * entry.repetitionSteps, 1n,
     )
   }
+}
+
+export function indexedState(disc: Disc, step: number) {
+  const motion = disc.rotation
+  if (motion.mode !== 'indexed') return undefined
+  const modulo = (value: number) => ((value % motion.detents) + motion.detents) % motion.detents
+  const expected = modulo(step)
+  const actual = modulo(expected + modulo(motion.indexOffset))
+  return { expected, actual, mismatch: actual !== expected, atStop: Number.isInteger(motion.indexOffset) }
 }

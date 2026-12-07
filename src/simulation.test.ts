@@ -1,17 +1,19 @@
 import { RotationSystem } from './rotation'
 import { describe, expect, it } from 'vitest'
-import { blankDocument, independentRotation, makeDisc, makeSegment, makeTrack, type InspectionWindow } from './model'
+import { blankDocument, independentRotation, makeDisc, makePattern, makeSegment, makeTrack, type InspectionWindow } from './model'
 import { analysisCsv, analyze, inspectWindows, prepareWindows } from './simulation'
 
 function fixture() {
   const config = blankDocument()
   const disc = makeDisc('disc', 'Disc A', 200)
   disc.rotation = independentRotation(4)
-  const track = makeTrack('track', 100, 4)
+  const pattern = makePattern('pattern', 'Pattern', 4)
+  const track = makeTrack('track', 100, pattern.id)
+  config.patterns.push(pattern)
   track.radiusMm = 60
   track.widthMm = 30
   track.startDeg = -45
-  track.segments.forEach((segment, i) => { segment.text = String.fromCharCode(65 + i) })
+  pattern.segments.forEach((segment, i) => { segment.text = String.fromCharCode(65 + i) })
   disc.tracks.push(track)
   const cover = makeDisc('cover', 'Cover', 200, false)
   const window: InspectionWindow = {
@@ -20,7 +22,7 @@ function fixture() {
   }
   cover.windows.push(window)
   config.discs.push(disc, cover)
-  return { config, disc, cover, track, window }
+  return { config, disc, cover, track, pattern, window }
 }
 
 function inspect(config: ReturnType<typeof blankDocument>) {
@@ -39,13 +41,13 @@ describe('window geometry and analysis', () => {
   })
 
   it('detects a sub-degree slice inside a wide window and matches multiple contents', () => {
-    const { config, track } = fixture()
+    const { config, track, pattern } = fixture()
     track.startDeg = 0.9
-    track.uniform = false
+    pattern.uniform = false
     const thin = makeSegment('thin')
     thin.text = 'Thin'
     thin.sweepDeg = 0.001
-    track.segments = [thin, { ...track.segments[0], sweepDeg: 20 }]
+    pattern.segments = [thin, { ...pattern.segments[0], sweepDeg: 20 }]
     const [state] = inspect(config)
     expect(state.contents).toContain('Thin')
     expect(state.flags).toContain('ambiguous')

@@ -1,6 +1,14 @@
 import { RotationSystem } from './rotation'
 
+export interface DisplayField {
+  id: string
+  label: string
+  value: string
+  symbol: typeof symbols[number]
+}
+
 export interface Segment {
+  fields: DisplayField[]
   id: string
   sweepDeg: number
   color: string
@@ -15,15 +23,33 @@ export interface Track {
   radiusMm: number
   widthMm: number
   startDeg: number
-  uniform: boolean
   stroke: string
+  patternId: string
+}
+
+export interface Pattern {
+  id: string
+  name: string
+  uniform: boolean
   segments: Segment[]
+}
+
+export interface WindowGroup {
+  id: string
+  name: string
+  xMm: number
+  yMm: number
+  angleDeg: number
+  widthMm: number
+  heightMm: number
 }
 
 export interface InspectionWindow {
   id: string
   name: string
-  targetId: string
+  targetId?: string
+  targetTrackId?: string
+  groupId?: string
   xMm: number
   yMm: number
   angleDeg: number
@@ -35,6 +61,7 @@ export interface InspectionWindow {
 
 export type Rotation =
   | { mode: 'stationary' }
+  | { mode: 'indexed'; detents: number; indexOffset: number; direction: 1 | -1 }
   | { mode: 'independent'; periodSteps: number; direction: 1 | -1; manualAngleDeg: number }
   | { mode: 'coupled'; driverId: string; numerator: number; denominator: number; direction: 1 | -1 }
 
@@ -47,6 +74,11 @@ export interface Disc {
   rotation: Rotation
   opacity: number
   color: string
+  substrate: 'opaque' | 'transparent'
+  inkOpacity: number
+  thicknessMm: number
+  spacingMm: number
+  groups: WindowGroup[]
   tracks: Track[]
   windows: InspectionWindow[]
 }
@@ -71,12 +103,13 @@ export interface ReferenceNode { id: string; name: string; xMm: number; yMm: num
 export interface ReferenceLink { id: string; from: string; to: string }
 
 export interface DocumentConfig {
-  schemaVersion: 3
+  schemaVersion: 4
   canvasDiameterMm: number
   stepsPerCycle: number
   stepUnit: string
   currentStep: number
   discs: Disc[]
+  patterns: Pattern[]
   references: ReferenceImage[]
   nodes: ReferenceNode[]
   links: ReferenceLink[]
@@ -94,13 +127,19 @@ export function newId(): string {
 }
 
 export function makeSegment(id: string, index = 0): Segment {
-  return { id, sweepDeg: 30, color: palette[index % palette.length], text: '', value: null, symbol: 'none' }
+  return { id, fields: [], sweepDeg: 30, color: palette[index % palette.length], text: '', value: null, symbol: 'none' }
 }
 
-export function makeTrack(id: string, discRadius: number, count = 12): Track {
+export function makeTrack(id: string, discRadius: number, patternId: string): Track {
   return {
     id, name: 'Track', radiusMm: discRadius * 0.81, widthMm: discRadius * 0.28,
-    startDeg: 0, uniform: true, stroke: '#273542',
+    startDeg: 0, stroke: '#273542', patternId,
+  }
+}
+
+export function makePattern(id: string, name: string, count = 12): Pattern {
+  return {
+    id, name, uniform: true,
     segments: Array.from({ length: count }, (_, index) => makeSegment(`segment-${index + 1}`, index)),
   }
 }
@@ -112,14 +151,15 @@ export function independentRotation(periodSteps = 24, direction: 1 | -1 = 1): Ex
 export function makeDisc(id: string, name: string, diameterMm: number, rotating = true): Disc {
   return {
     id, name, diameterMm, initialAngleDeg: 0, visible: true,
-    rotation: rotating ? independentRotation() : { mode: 'stationary' }, opacity: 1, color: rotating ? '#dce4e6' : '#e1e4eb', tracks: [], windows: [],
+    rotation: rotating ? independentRotation() : { mode: 'stationary' }, opacity: 1, color: rotating ? '#dce4e6' : '#e1e4eb', tracks: [], windows: [], groups: [],
+    substrate: 'opaque', inkOpacity: 1, thicknessMm: 0.5, spacingMm: 0,
   }
 }
 
 export function blankDocument(): DocumentConfig {
   return {
-    schemaVersion: 3, canvasDiameterMm: 400, stepsPerCycle: 24, stepUnit: 'step', currentStep: 0,
-    discs: [], references: [], nodes: [], links: [],
+    schemaVersion: 4, canvasDiameterMm: 400, stepsPerCycle: 24, stepUnit: 'step', currentStep: 0,
+    discs: [], patterns: [], references: [], nodes: [], links: [],
   }
 }
 
@@ -131,9 +171,11 @@ export function defaultDocument(): DocumentConfig {
   discB.rotation = independentRotation(22)
   discC.rotation = independentRotation(26)
   for (const disc of [discA, discB, discC]) {
-    const track = makeTrack('track-1', disc.diameterMm / 2)
+    const pattern = makePattern(disc.id, `Pattern ${disc.name.slice(-1)}`)
+    const track = makeTrack('track-1', disc.diameterMm / 2, pattern.id)
     track.name = 'Track 1'
-    track.segments.forEach((segment, index) => { segment.value = index + 1 })
+    pattern.segments.forEach((segment, index) => { segment.value = index + 1 })
+    config.patterns.push(pattern)
     disc.tracks.push(track)
   }
   config.discs.push(discA, discB, discC)
@@ -193,6 +235,11 @@ function parseSegment(raw: Record<string, unknown>): Segment {
   if (!symbol) throw new Error('Invalid segment symbol')
   return {
     id: id(raw.id),
+    fields: list(raw.fields ?? [], 0, 8, 'display fields', field => {
+      const symbol = symbols.find(candidate => candidate === field.symbol)
+      if (!symbol) throw new Error('Invalid display field symbol')
+      return { id: id(field.id), label: string(field.label, 0, 40, 'field label'), value: string(field.value, 0, 60, 'field value'), symbol }
+    }),
     sweepDeg: number(raw.sweepDeg, 0.001, 360, 'Segment sweep'),
     color: color(raw.color),
     text: string(raw.text, 0, 100, 'segment text'),
@@ -201,17 +248,21 @@ function parseSegment(raw: Record<string, unknown>): Segment {
   }
 }
 
-function parseTrack(raw: Record<string, unknown>, discRadius: number): Track {
-  const radiusMm = number(raw.radiusMm, 0.01, discRadius - 0.005, 'Track radius')
-  const widthMm = number(raw.widthMm, 0.01, 2 * Math.min(radiusMm, discRadius - radiusMm) + 1e-9, 'Track width')
+function parsePattern(raw: Record<string, unknown>, patternId = id(raw.id)): Pattern {
   const segments = list(raw.segments, 1, MAX_SEGMENTS, 'segments', parseSegment)
-  const uniform = boolean(raw.uniform, 'track distribution')
+  const uniform = boolean(raw.uniform, 'pattern distribution')
   if (!uniform && segments.reduce((total, segment) => total + segment.sweepDeg, 0) > 360 + 1e-9) {
     throw new Error('Variable segment sweeps must total at most 360°')
   }
+  return { id: patternId, name: string(raw.name, 1, 80, 'pattern name'), uniform, segments }
+}
+
+function parseTrack(raw: Record<string, unknown>, discRadius: number, patternId: string): Track {
+  const radiusMm = number(raw.radiusMm, 0.01, discRadius - 0.005, 'Track radius')
+  const widthMm = number(raw.widthMm, 0.01, 2 * Math.min(radiusMm, discRadius - radiusMm) + 1e-9, 'Track width')
   return {
     id: id(raw.id), name: string(raw.name, 1, 80, 'track name'), radiusMm, widthMm,
-    startDeg: number(raw.startDeg, -36000, 36000, 'Track start angle'), uniform, stroke: color(raw.stroke), segments,
+    startDeg: number(raw.startDeg, -36000, 36000, 'Track start angle'), stroke: color(raw.stroke), patternId,
   }
 }
 
@@ -241,7 +292,9 @@ function parseWindow(raw: Record<string, unknown>, size: number): InspectionWind
     default: throw new Error('Unknown window shape')
   }
   return {
-    id: id(raw.id), name: string(raw.name, 1, 80, 'window name'), targetId: id(raw.targetId),
+    id: id(raw.id), name: string(raw.name, 1, 80, 'window name'), targetId: raw.targetId == null ? undefined : id(raw.targetId),
+    targetTrackId: raw.targetTrackId == null ? undefined : id(raw.targetTrackId),
+    groupId: raw.groupId == null ? undefined : id(raw.groupId),
     xMm: number(raw.xMm, -size, size, 'Window X'), yMm: number(raw.yMm, -size, size, 'Window Y'),
     angleDeg: number(raw.angleDeg, -36000, 36000, 'Window angle'), shape: parsed,
   }
@@ -262,6 +315,10 @@ function parseRotation(value: unknown): Rotation {
         direction: direction(raw.direction),
         manualAngleDeg: number(raw.manualAngleDeg, -MAX_MANUAL_ANGLE, MAX_MANUAL_ANGLE, 'Manual rotation'),
       }
+    case 'indexed': return {
+      mode: raw.mode, detents: number(raw.detents, 2, 360, 'Detents', true),
+      indexOffset: number(raw.indexOffset, -MAX_STEP, MAX_STEP, 'Index offset', true), direction: direction(raw.direction),
+    }
     case 'coupled': {
       const numerator = number(raw.numerator, -MAX_RATIO_TERM, MAX_RATIO_TERM, 'Ratio numerator', true)
       if (numerator === 0) throw new Error('Ratio numerator must be nonzero')
@@ -275,7 +332,7 @@ function parseRotation(value: unknown): Rotation {
   }
 }
 
-function parseDisc(raw: Record<string, unknown>, size: number, version: 1 | 2 | 3): Disc {
+function parseDisc(raw: Record<string, unknown>, size: number, version: 1 | 2 | 3 | 4, patterns: Pattern[]): Disc {
   const diameterMm = number(raw.diameterMm, 10, size, 'Disc diameter')
   const disc = {
     ...makeDisc(id(raw.id), string(raw.name, 1, 80, 'disc name'), diameterMm),
@@ -292,12 +349,32 @@ function parseDisc(raw: Record<string, unknown>, size: number, version: 1 | 2 | 
     disc.rotation = parseRotation(raw.rotation)
   }
   if (version === 1) {
-    disc.tracks.push(makeTrack('track-1', diameterMm / 2, Math.min(periodSteps, MAX_SEGMENTS)))
+    const pattern = makePattern(`migrated-${patterns.length}`, 'Pattern 1', Math.min(periodSteps, MAX_SEGMENTS))
+    patterns.push(pattern)
+    disc.tracks.push(makeTrack('track-1', diameterMm / 2, pattern.id))
     return disc
   }
+  const physical = version === 4
+  const substrate = physical ? raw.substrate : 'opaque'
+  if (substrate !== 'opaque' && substrate !== 'transparent') throw new Error('Invalid substrate material')
   return {
-    ...disc, opacity: number(raw.opacity, 0, 1, 'Disc opacity'), color: color(raw.color),
-    tracks: list(raw.tracks, 0, 20, 'tracks', track => parseTrack(track, diameterMm / 2)),
+    ...disc, substrate,
+    inkOpacity: physical ? number(raw.inkOpacity, 0, 1, 'Artwork opacity') : 1,
+    thicknessMm: physical ? number(raw.thicknessMm, 0.01, 100, 'Thickness') : 0.5,
+    spacingMm: physical ? number(raw.spacingMm, 0, 100, 'Spacing below layer') : 0,
+    groups: list(physical ? raw.groups : [], 0, 30, 'display groups', group => ({
+      id: id(group.id), name: string(group.name, 1, 80, 'group name'), ...coordinates(group, size),
+      angleDeg: number(group.angleDeg, -36000, 36000, 'Group angle'),
+      widthMm: number(group.widthMm, 0.01, size * 2, 'Group width'),
+      heightMm: number(group.heightMm, 0.01, size * 2, 'Group height'),
+    })),
+    opacity: number(raw.opacity, 0, 1, 'Disc opacity'), color: color(raw.color),
+    tracks: list(raw.tracks, 0, 20, 'tracks', track => {
+      if (physical) return parseTrack(track, diameterMm / 2, id(track.patternId))
+      const pattern = parsePattern(track, `migrated-${patterns.length}`)
+      patterns.push(pattern)
+      return parseTrack(track, diameterMm / 2, pattern.id)
+    }),
     windows: list(raw.windows, 0, disc.rotation.mode === 'stationary' ? 30 : 0, 'windows', window => parseWindow(window, size)),
   }
 }
@@ -322,15 +399,24 @@ function parseImage(raw: Record<string, unknown>, size: number): ReferenceImage 
 export function validateDocument(raw: unknown): DocumentConfig {
   const data = record(raw, 'document')
   const version = data.schemaVersion
-  if (version !== 1 && version !== 2 && version !== 3) throw new Error('Unsupported schema version')
+  if (version !== 1 && version !== 2 && version !== 3 && version !== 4) throw new Error('Unsupported schema version')
   const legacy = version === 1
   const canvasDiameterMm = number(data.canvasDiameterMm, 20, 2000, 'Canvas diameter')
-  const discs = list(data.discs, legacy ? 1 : 0, 30, 'discs', disc => parseDisc(disc, canvasDiameterMm, version))
+  const patterns = list(version === 4 ? data.patterns : [], 0, 600, 'patterns', raw => parsePattern(raw))
+  const discs = list(data.discs, legacy ? 1 : 0, 30, 'discs', disc => parseDisc(disc, canvasDiameterMm, version, patterns))
   if (legacy) discs.sort((left, right) => right.diameterMm - left.diameterMm)
-  const ids = new Set(discs.map(disc => disc.id))
+  const byId = new Map(discs.map(disc => [disc.id, disc]))
+  const patternIds = new Set(patterns.map(pattern => pattern.id))
   for (const disc of discs) {
-    if (disc.windows.some(window => window.targetId === disc.id || !ids.has(window.targetId))) {
-      throw new Error('Windows must target another layer in the document')
+    if (disc.groups.length && disc.rotation.mode !== 'stationary') throw new Error('Display groups require stationary covers')
+    if (disc.tracks.some(track => !patternIds.has(track.patternId))) throw new Error('A track refers to a missing pattern')
+    for (const window of disc.windows) {
+      const target = window.targetId ? byId.get(window.targetId) : undefined
+      if (window.targetId && (!target || target === disc)) throw new Error('Windows must target another layer in the document')
+      if (window.targetTrackId && !target?.tracks.some(track => track.id === window.targetTrackId)) {
+        throw new Error('An aperture refers to a missing target track')
+      }
+      if (window.groupId && !disc.groups.some(group => group.id === window.groupId)) throw new Error('An aperture refers to a missing group')
     }
   }
   new RotationSystem(discs)
@@ -347,7 +433,7 @@ export function validateDocument(raw: unknown): DocumentConfig {
     throw new Error('Links must connect two different reference nodes')
   }
   return {
-    schemaVersion: 3, canvasDiameterMm, discs, references, nodes, links,
+    schemaVersion: 4, canvasDiameterMm, discs, patterns, references, nodes, links,
     stepUnit: legacy ? 'step' : string(data.stepUnit, 1, 24, 'time unit'),
     stepsPerCycle: number(data.stepsPerCycle, 1, 100000, 'Steps per cycle', true),
     currentStep: number(data.currentStep, 0, MAX_STEP, 'Current step', true),

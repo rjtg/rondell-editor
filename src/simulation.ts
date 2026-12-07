@@ -1,139 +1,227 @@
+import { polarPoint } from './geometry'
+import { displayFields, fieldLayout, fieldText, rotatePoint, trackBands, trackSegments, windowPose } from './assembly'
 import { RotationSystem } from './rotation'
-import { MAX_STEP, type Disc, type DocumentConfig, type InspectionWindow, type Segment } from './model'
+import { MAX_STEP, type Disc, type DocumentConfig, type InspectionWindow, type Track } from './model'
 import { boundariesMeet, couldIntersect, emptyRegion, hasArea, intersect, losesArea, sector, subtract, windowRegion, type Region } from './regions'
 
-type StateFlag = 'hidden' | 'obstructed' | 'overlap' | 'touching' | 'outside' | 'blended' | 'partial' | 'ambiguous'
+type StateFlag = 'hidden' | 'obstructed' | 'overlap' | 'touching' | 'outside' | 'distant' | 'adjacent-track' | 'blended' | 'partial' | 'ambiguous' | 'unreadable' | 'group-fit'
 export interface WindowState {
   key: string
   name: string
   owner: string
   target: string
   contents: string[]
+  readings: string[]
   flags: StateFlag[]
   signature: string
+  valueSignature: string
 }
 
-type Slice = { segment: Segment; label: string; start: number; sweep: number; key: string }
-type PreparedTrack = { inner: number; outer: number; slices: Slice[] }
+type Slice = ReturnType<typeof trackSegments>[number]
+type PreparedTrack = Track & { inner: number; outer: number; slices: Slice[] }
+type PreparedLayer = { disc: Disc; coverage: Region; tracks: PreparedTrack[]; outlineInk: Region[] }
 type PreparedWindow = {
   key: string
   window: InspectionWindow
-  owner: string
-  target: Disc
-  tracks: PreparedTrack[]
-  visible: Region
+  owner: Disc
+  target?: PreparedLayer
+  layers: { layer: PreparedLayer; scope: Region }[]
+  open: Region
   flags: StateFlag[]
-  cache: Map<number, WindowState>
+  cache: Map<string, WindowState>
 }
 
-function prepareTracks(disc: Disc): PreparedTrack[] {
-  return [...disc.tracks].reverse().map(track => {
-    const inner = Math.max(0, track.radiusMm - track.widthMm / 2)
-    const outer = track.radiusMm + track.widthMm / 2
-    let start = track.startDeg
-    const slices = track.segments.map((segment, index) => {
-      const sweep = track.uniform ? 360 / track.segments.length : segment.sweepDeg
-      const slice = { key: `${track.id}/${segment.id}`, label: `${track.name} · Segment ${index + 1}`, start, sweep, segment }
-      start += sweep
-      return slice
-    })
-    return { inner, outer, slices }
-  })
-}
-
-export function prepareWindows(config: DocumentConfig): PreparedWindow[] {
+export function prepareWindows(
+  config: DocumentConfig, selection?: { ownerId: string; groupId?: string; windowId?: string },
+): PreparedWindow[] {
+  const patterns = new Map(config.patterns.map(pattern => [pattern.id, pattern]))
   const layers = config.discs.map(disc => {
     const border = sector(0, disc.diameterMm / 2, 0, 360)
-    const holes = disc.windows.map(windowRegion)
-    return { disc, border, holes, coverage: subtract(border, ...holes), tracks: prepareTracks(disc) }
-  })
-  const windows: PreparedWindow[] = []
-  layers.forEach(({ disc: owner, border, holes }, ownerIndex) => {
-    owner.windows.forEach((window, index) => {
-      const targetIndex = layers.findIndex(layer => layer.disc.id === window.targetId)
-      if (targetIndex < 0) return
-      const target = layers[targetIndex]
-      const open = intersect(holes[index], border)
-      const flags = new Set<StateFlag>()
-      if (losesArea(holes[index], open)) flags.add('outside')
-      for (const [other, hole] of holes.entries()) {
-        if (other === index) continue
-        if (hasArea(intersect(hole, open))) flags.add('overlap')
-        else if (boundariesMeet(hole, open)) flags.add('touching')
+    const windows = disc.windows.map(window => windowPose(disc, window))
+    const holes = windows.map(windowRegion)
+    const tracks = [...disc.tracks].reverse().map(track => ({
+      ...track, ...trackBands(track), slices: trackSegments(track, patterns.get(track.patternId)!),
+    }))
+    const coverage = subtract(border, ...holes)
+    const outlineInk = (disc.id === selection?.ownerId ? [] : disc.groups).flatMap(group => {
+      const rect = (widthMm: number, heightMm: number, shift = 0) => {
+        const point = rotatePoint(0, shift, group.angleDeg)
+        return windowRegion({
+          id: group.id, name: group.name, xMm: group.xMm + point.x, yMm: group.yMm + point.y, angleDeg: group.angleDeg,
+          shape: { kind: 'rectangle', widthMm, heightMm },
+        })
       }
-
-      const ontoTarget = intersect(open, target.coverage)
-      if (losesArea(open, ontoTarget)) flags.add('outside')
-      const blockers = layers.slice(targetIndex + 1).filter(layer =>
-        layer.disc !== owner && layer.disc.visible && layer.disc.opacity > 0)
-      let visible = subtract(ontoTarget, ...blockers.filter(layer => layer.disc.opacity === 1).map(layer => layer.coverage))
-      if (targetIndex >= ownerIndex || losesArea(ontoTarget, visible)) flags.add('obstructed')
-      if (!owner.visible || owner.opacity === 0 || !target.disc.visible || target.disc.opacity === 0) flags.add('hidden')
-      if (targetIndex >= ownerIndex || flags.has('hidden')) visible = emptyRegion
-      if (hasArea(visible) && (target.disc.opacity < 1 || blockers.some(layer =>
-        layer.disc.opacity < 1 && hasArea(intersect(visible, layer.coverage))))) flags.add('blended')
-
-      windows.push({
-        key: `${owner.id}/${window.id}`, window, owner: owner.name, target: target.disc,
-        tracks: target.tracks, visible, flags: [...flags], cache: new Map(),
-      })
+      const outer = rect(group.widthMm + 0.5, group.heightMm + 0.5)
+      const inner = rect(Math.max(0.001, group.widthMm - 0.5), Math.max(0.001, group.heightMm - 0.5))
+      return [intersect(coverage, subtract(outer, inner)), intersect(coverage, rect(group.name.length * 1.9, 3.5, -group.heightMm / 2 - 2))]
     })
+    return { disc, border, windows, holes, coverage, tracks, outlineInk }
   })
-  return windows
+  const frontFirst = [...layers].reverse().filter(layer => layer.disc.visible && layer.disc.opacity > 0)
+  return layers.flatMap(({ disc: owner, border, windows, holes }, ownerIndex) => windows.flatMap((window, index) => {
+    if (selection && (owner.id !== selection.ownerId ||
+      (selection.groupId ? window.groupId !== selection.groupId : window.id !== selection.windowId))) return []
+    const targetIndex = layers.findIndex(layer => layer.disc.id === window.targetId)
+    const target = layers[targetIndex]
+    const open = intersect(holes[index], border)
+    const flags = new Set<StateFlag>()
+    if (losesArea(holes[index], open)) flags.add('outside')
+    const display = owner.groups.find(item => item.id === window.groupId)
+    if (display) {
+      const frame = windowRegion({ ...window, xMm: display.xMm, yMm: display.yMm, angleDeg: display.angleDeg,
+        shape: { kind: 'rectangle', widthMm: display.widthMm, heightMm: display.heightMm } })
+      if (losesArea(holes[index], intersect(holes[index], frame))) flags.add('group-fit')
+    }
+    for (const [other, hole] of holes.entries()) {
+      if (other === index) continue
+      if (hasArea(intersect(hole, open))) flags.add('overlap')
+      else if (boundariesMeet(hole, open)) flags.add('touching')
+    }
+    const selected = target?.tracks.find(track => track.id === window.targetTrackId)
+    if (selected && !hasArea(intersect(open, sector(selected.inner, selected.outer, 0, 360)))) flags.add('distant')
+    if (target && losesArea(open, intersect(open, target.coverage))) flags.add('outside')
+    if (target && targetIndex >= ownerIndex) flags.add('obstructed')
+    if (!owner.visible || owner.opacity === 0 || (target && (!target.disc.visible || target.disc.opacity === 0))) flags.add('hidden')
+    return {
+      key: `${owner.id}/${window.id}`, window, owner, target,
+      layers: (!owner.visible || owner.opacity === 0 ? [] : frontFirst.filter(layer => layer.disc !== owner)).map(layer => ({
+        layer, scope: intersect(open, layer.coverage),
+      })).filter(({ scope }) => hasArea(scope)),
+      open: !owner.visible || owner.opacity === 0 ? emptyRegion : open,
+      flags: [...flags], cache: new Map<string, WindowState>(),
+    }
+  }))
+}
+
+function inspectWindow(
+  entry: PreparedWindow, phases: Map<string, number>,
+): WindowState {
+  const { key, window, owner, target, layers, open, flags, cache } = entry
+  // Only painted layers can change coverage as they rotate.
+  const pose = layers.filter(({ layer }) => layer.tracks.length && layer.disc.inkOpacity).map(({ layer }) => phases.get(layer.disc.id)).join(',')
+  const cached = cache.get(pose)
+  if (cached) return cached
+  const result = new Set(flags)
+  const seen: { key: string; label: string }[] = []
+  const readable: { key: string; label: string }[] = []
+  let remaining = open
+  let background = false
+  let targetSeen = false
+  let targetTrackHit = false
+  const hitTracks = new Set<string>()
+  for (const { layer, scope } of layers) {
+    const disc = layer.disc
+    const phase = phases.get(disc.id) ?? 0
+    const targetLayer = target === layer
+    let visible = remaining === open && hasArea(open) ? scope : intersect(remaining, scope)
+    const ink: Region[] = []
+    const beforeLayer = visible
+    if (disc.inkOpacity > 0) {
+      for (const outline of layer.outlineInk) {
+        const printed = intersect(visible, outline)
+        if (!hasArea(printed)) continue
+        if (disc.inkOpacity === 1) ink.push(printed)
+        if (disc.inkOpacity < 1 || disc.opacity < 1) result.add('blended')
+      }
+      if (ink.length) visible = subtract(beforeLayer, ...ink)
+      for (const track of layer.tracks) {
+        const chosen = targetLayer && (!window.targetTrackId || track.id === window.targetTrackId)
+        const trackKey = `${disc.id}/${track.id}`
+        for (const slice of track.slices) {
+          const start = slice.start + phase
+          const region = chosen ? scope : visible
+          if (!couldIntersect(region, track.inner, track.outer, start, slice.sweep)) continue
+          const shape = sector(track.inner, track.outer, start, slice.sweep)
+          if (chosen) {
+            const expected = intersect(scope, shape)
+            if (hasArea(expected)) {
+              targetTrackHit = true
+              if (losesArea(expected, intersect(visible, expected))) result.add('obstructed')
+            }
+          }
+          const exposed = intersect(visible, shape)
+          if (!hasArea(exposed)) continue
+          hitTracks.add(trackKey)
+          if (chosen) targetSeen = true
+          const fields = displayFields(slice.segment)
+          const labels = fields.map(field => [fieldText(field), field.symbol === 'none' ? '' : field.symbol].filter(Boolean).join(' · '))
+          seen.push({ key: `${trackKey}/${slice.segment.id}`, label: labels.join(' / ') || slice.label })
+          const angle = start + slice.sweep / 2
+          const center = polarPoint(0, 0, track.radiusMm, angle)
+          for (const [index, mark] of fieldLayout(track, slice.segment, slice.sweep).entries()) {
+            const readableMark = mark.legible && mark.boxes.every(box => {
+              const point = rotatePoint(box.x, box.y, angle)
+              const bounds = windowRegion({
+                ...window, xMm: center.x + point.x, yMm: center.y + point.y, angleDeg: angle,
+                shape: { kind: 'rectangle', widthMm: box.width, heightMm: box.height },
+              })
+              return !losesArea(bounds, intersect(bounds, exposed))
+            })
+            if (readableMark) readable.push({
+              key: JSON.stringify([mark.field.label, mark.field.value, mark.field.symbol]), label: labels[index],
+            })
+            else result.add('unreadable')
+          }
+          if (losesArea(shape, exposed)) result.add('partial')
+          if (disc.inkOpacity === 1) ink.push(exposed)
+          if (disc.inkOpacity < 1 || disc.opacity < 1) result.add('blended')
+        }
+        // Segments within one track do not paint over one another.
+        if (ink.length) visible = subtract(beforeLayer, ...ink)
+      }
+    }
+    if (disc.substrate === 'opaque') {
+      if (hasArea(visible)) {
+        if (targetLayer || !target) background = true
+        if (disc.opacity < 1) result.add('blended')
+      }
+      if (disc.opacity === 1) remaining = subtract(remaining, layer.coverage)
+    } else if (disc.opacity === 1 && ink.length) remaining = subtract(remaining, ...ink)
+  }
+  if (target && !targetSeen && !result.has('hidden')) {
+    if (targetTrackHit || !hasArea(remaining) && !background) result.add('obstructed')
+    else if (window.targetTrackId) result.add('distant')
+  }
+  if (hitTracks.size > 1) result.add('adjacent-track')
+  if (seen.length > 1 || (seen.length > 0 && background) || result.has('overlap') || result.has('touching') || result.has('blended')) result.add('ambiguous')
+  seen.sort((a, b) => a.key.localeCompare(b.key))
+  const contents = seen.map(item => item.label)
+  if (background) contents.push('Background')
+  const state = {
+    key, name: window.name, owner: owner.name, target: target?.disc.name ?? 'Actual stack', flags: [...result], contents,
+    readings: readable.map(item => item.label).sort(),
+    signature: JSON.stringify([seen.map(item => item.key), background, [...result].sort()]),
+    valueSignature: JSON.stringify(readable.map(item => item.key).sort()),
+  }
+  if (cache.size >= 256) cache.delete(cache.keys().next().value!)
+  cache.set(pose, state)
+  return state
 }
 
 export function inspectWindows(windows: PreparedWindow[], step: number, rotation: RotationSystem): WindowState[] {
-  return windows.map(({ key, window, owner, target, tracks, visible, flags, cache }) => {
-    const phase = rotation.phase(target.id, step)
-    const cached = cache.get(phase)
-    if (cached) return cached
-    const result = new Set(flags)
-    const seen: Slice[] = []
-    let remaining = visible
-    for (const track of tracks) {
-      if (!hasArea(remaining)) break
-      const consumed: Region[] = []
-      for (const slice of track.slices) {
-        const start = slice.start + phase
-        if (!couldIntersect(remaining, track.inner, track.outer, start, slice.sweep)) continue
-        const shape = sector(track.inner, track.outer, start, slice.sweep)
-        const exposed = intersect(remaining, shape)
-        if (!hasArea(exposed)) continue
-        seen.push(slice)
-        consumed.push(exposed)
-        if (losesArea(shape, exposed)) result.add('partial')
-      }
-      remaining = subtract(remaining, ...consumed)
+  const phases = new Map<string, number>()
+  for (const window of windows) {
+    for (const { layer: { disc } } of window.layers) {
+      if (!phases.has(disc.id)) phases.set(disc.id, rotation.phase(disc.id, step))
     }
-    const background = hasArea(remaining)
-    if (seen.length > 1 || (seen.length > 0 && background) || result.has('overlap') || result.has('touching') || result.has('blended')) result.add('ambiguous')
-    seen.sort((a, b) => a.key.localeCompare(b.key))
-    const contents = seen.map(({ segment, label }) => [
-      segment.text, segment.value === null ? '' : String(segment.value), segment.symbol === 'none' ? '' : segment.symbol,
-    ].filter(Boolean).join(' · ') || label)
-    if (background) contents.push('Background')
-    const state = {
-      key, name: window.name, owner, target: target.name, flags: [...result], contents,
-      signature: JSON.stringify([seen.map(slice => slice.key), background, [...result].sort()]),
-    }
-    if (cache.size >= 256) cache.delete(cache.keys().next().value!)
-    cache.set(phase, state)
-    return state
-  })
+  }
+  return windows.map(window => inspectWindow(window, phases))
 }
 
 export interface Analysis {
-  rows: { step: number; windows: WindowState[]; changes: number }[]
+  rows: { step: number; windows: WindowState[]; changes: number; segmentChanges: number }[]
   frequencies: Map<string, Frequency>
   transitions: Map<string, Frequency>
   unchanged: { start: number; end: number }[]
   simultaneous: number
+  simultaneousSegments: number
+  sequences: { first: string; second?: string; lag: number; kind: 'value repeat' | 'matching values' | 'matching change cadence' }[]
 }
 
 function describe(windows: WindowState[]): string {
   return windows.map(window => {
     const flags = window.flags.length ? ` (${window.flags.join(', ')})` : ''
-    return `${window.owner} / ${window.name} · ${window.contents.join(' + ') || 'No target content'}${flags}`
+    return `${window.owner} / ${window.name} · ${window.readings.join(' + ') || 'No readable value'}${flags}`
   }).join(' | ')
 }
 
@@ -155,7 +243,7 @@ export function analyze(config: DocumentConfig, start: number, end: number, stri
   const rotation = new RotationSystem(config.discs)
   if (!windows.length) throw new Error('Add an inspection window before running analysis.')
   if (windows.length * count > 15_000) throw new Error('Reduce the sample count for this number of windows.')
-  const result: Analysis = { rows: [], frequencies: new Map(), transitions: new Map(), unchanged: [], simultaneous: 0 }
+  const result: Analysis = { rows: [], frequencies: new Map(), transitions: new Map(), unchanged: [], simultaneous: 0, simultaneousSegments: 0, sequences: [] }
   let runStart = start
   let previousState = ''
   let previousLabel = ''
@@ -163,8 +251,13 @@ export function analyze(config: DocumentConfig, start: number, end: number, stri
     const step = start + stride * index
     const current = inspectWindows(windows, step, rotation)
     const previous = result.rows.at(-1)
-    const changes = previous ? current.filter((window, i) => window.signature !== previous.windows[i].signature).length : 0
-    const signature = JSON.stringify(current.map(window => window.signature))
+    const changes = previous ? current.filter((window, i) => window.valueSignature !== previous.windows[i].valueSignature).length : 0
+    const segmentChanges = previous ? current.filter((window, i) => {
+      const currentSegments = JSON.parse(window.signature)[0]
+      const oldSegments = JSON.parse(previous.windows[i].signature)[0]
+      return JSON.stringify(currentSegments) !== JSON.stringify(oldSegments)
+    }).length : 0
+    const signature = JSON.stringify(current.map(window => window.valueSignature))
     const label = describe(current)
     increment(result.frequencies, signature, label)
     if (previous && changes > 0) {
@@ -175,11 +268,43 @@ export function analyze(config: DocumentConfig, start: number, end: number, stri
     }
     previousLabel = label
     previousState = signature
-    result.rows.push({ step, windows: current, changes })
+    if (segmentChanges > 1) result.simultaneousSegments++
+    result.rows.push({ step, windows: current, changes, segmentChanges })
   }
   const last = result.rows.at(-1)
   if (last && last.step !== runStart) result.unchanged.push({ start: runStart, end: last.step })
+  result.sequences = findSequences(result.rows, stride)
   return result
+}
+
+function findSequences(rows: Analysis['rows'], stride: number): Analysis['sequences'] {
+  if (rows.length < 3) return []
+  const patterns = rows[0].windows.map((window, i) => ({
+    name: `${window.owner} / ${window.name}`,
+    values: rows.map(row => row.windows[i].valueSignature),
+  })).filter(item => item.values.some(value => value !== '[]') && new Set(item.values).size > 1).slice(0, 40)
+  const results: Analysis['sequences'] = []
+  const maxLag = Math.min(24, Math.floor(rows.length / 2))
+  const matches = (first: string[], second: string[], lag: number) =>
+    first.slice(0, first.length - lag).every((value, i) => value === second[i + lag])
+  const cadence = (values: string[]) => values.slice(1).map((value, i) => String(value !== values[i]))
+  for (const [index, first] of patterns.entries()) {
+    for (let lag = 1; lag <= maxLag; lag++) {
+      if (!matches(first.values, first.values, lag)) continue
+      results.push({ first: first.name, lag: lag * stride, kind: 'value repeat' })
+      break
+    }
+    for (const second of patterns.slice(index + 1)) {
+      for (let lag = 0; lag <= maxLag; lag++) {
+        const sameValues = matches(first.values, second.values, lag) || matches(second.values, first.values, lag)
+        const sameCadence = matches(cadence(first.values), cadence(second.values), lag) || matches(cadence(second.values), cadence(first.values), lag)
+        if (!sameValues && !sameCadence) continue
+        results.push({ first: first.name, second: second.name, lag: lag * stride, kind: sameValues ? 'matching values' : 'matching change cadence' })
+        break
+      }
+    }
+  }
+  return results
 }
 
 function csvField(value: string | number): string {
@@ -197,10 +322,10 @@ export function analysisCsv(result: Analysis): string {
   for (const row of result.rows) {
     for (const window of row.windows) {
       rows.push([row.step, window.key, window.name, window.target, window.contents.join(' | '),
-        window.flags.join(' | '), window.signature, row.changes, window.owner])
+        window.flags.join(' | '), window.signature, row.changes, window.owner, window.readings.join(' | '), row.segmentChanges])
     }
   }
-  return 'step,window_id,window,target,contents,flags,signature,changed_windows,owner\r\n' + csv(rows)
+  return 'step,window_id,window,target,contents,flags,signature,changed_windows,owner,readable_values,changed_segments\r\n' + csv(rows)
 }
 
 export function statisticsCsv(result: Analysis): string {
@@ -209,5 +334,9 @@ export function statisticsCsv(result: Analysis): string {
   for (const [signature, entry] of result.transitions) rows.push(['transition', entry.label, entry.count, '', '', signature])
   for (const interval of result.unchanged) rows.push(['unchanged interval', '', '', interval.start, interval.end, ''])
   rows.push(['samples with simultaneous changes', '', result.simultaneous, '', '', ''])
+  rows.push(['samples with simultaneous segment crossings', '', result.simultaneousSegments, '', '', ''])
+  for (const sequence of result.sequences) {
+    rows.push([sequence.kind, [sequence.first, sequence.second].filter(Boolean).join(' / '), sequence.lag, '', '', ''])
+  }
   return 'kind,description,count,first_step,last_step,signature\r\n' + csv(rows)
 }

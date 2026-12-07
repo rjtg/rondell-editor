@@ -20,18 +20,24 @@ Provide a browser-based geometric and kinematic editor for concentric discs with
 - A manual drag adds unwrapped rotation to the independent driver. Dragging a follower applies the inverse effective ratio to turn the driver. Numerical manual rotation on the driver and optional angular snapping support precise positioning. The timeline step remains fixed during the drag. Manual offsets carry across timeline steps, playback, window inspection, and analysis.
 - A disc's effective period measures steps per revolution and can be fractional. The combined repetition period is the smallest positive whole number of steps after which all layers return to their starting orientations, including hidden discs. Both use exact rational rates.
 
-## Physical and temporal conventions
+## Physical assembly and editing
 
-- Dimensions are in millimeters. Discs share the origin. Positive X is right and positive Y is down.
-- Angles are clockwise from twelve o'clock. Phase is independent of track start angles and all segment sweeps.
-- A layer's place in the stack controls occlusion. Windows belong to stationary layers and use fixed positions relative to the origin. Their target must be another layer and should sit below the cover.
-- The timeline spans nonnegative safe integer steps. A design cycle groups steps for navigation and display.
-- Combined window states use stable segment identities. Matching labels or values on two different segments still count as separate states. A transition compares consecutive samples at the chosen cadence. An unchanged interval spans two or more successive samples with the same combined state.
+- Dimensions are in millimeters, with shared origins, positive X to the right, and positive Y downward. Angles increase clockwise from twelve o'clock.
+- Clear substrate transmits lower artwork. Opaque substrate and printed ink occlude in stack order. Global layer opacity and independent ink opacity permit translucent previews. The cross-section illustrates thickness and spacing with a magnified vertical scale.
+- Named patterns define equal or variable segment sweeps, colors, and multiple labeled values and symbols. Tracks reference patterns and set independent radii, widths, and phases.
+- Stationary covers can contain standalone apertures or apertures linked to a labeled display group. A group's transform moves and rotates its member apertures together. A target layer or track supplies diagnostic intent. The renderer and analysis use the real stack.
+- The editor supports assembled, outlined construction, exploded, and isolated views. It reports aperture overlap, apertures beyond the sheet or group outline, intended tracks outside the read area, visible adjacent tracks, ambiguity, and occlusion.
+- Indexed sheets advance one detent per timeline step in their configured direction. Manual integer offsets set individual actual indices, with mismatch relative to the expected index. Dragging previews continuous motion and settles to the nearest detent on release.
+- Analysis separates exposed segment identities from readable printed fields. It compares values at sampled stops, reports simultaneous changes and unchanged durations, and compares repeated sequences and change cadences at small lags.
+- Placement assistance ranks readable nearby poses and selected print phases for a chosen interval. Optional target substitutions evaluate alternative bands in the same real assembly. Every returned option must remain clear at all sampled stops. Apply a placement through ordinary undoable editing.
+- Component exports keep clear space unpainted, use 1:1 millimeter units, and separate printable artwork from the cutting contours and optional alignment guides.
 
 ## Limits
 
 Documents support 30 layers, 20 tracks per layer, 360 segments per track, 30 windows per stationary layer, and eight reference images of up to 2 MB per import. Analysis supports 5,000 time samples and 15,000 window observations per run. Local autosave capacity depends on the browser. Ratio terms are bounded to 1,000,000 in magnitude, and independent manual offsets to ±1,000,000,000°.
 
-Window masks and cutting paths use exact SVG circles, lines, and arcs. Analysis approximates arcs with chords to a maximum sagitta of 0.02 mm and ignores intersections at or below 0.000001 mm². Tangencies and features at the tolerance scale require visual inspection. Analysis concerns the geometric areas occupied by the segment and its background and treats translucent overlaps as blended. Reference images and annotations are independent of inspection coverage.
+Window masks and cutting paths use exact SVG circles, lines, and arcs. Analysis approximates arcs with chords to a maximum sagitta of 0.02 mm and ignores intersections at or below 0.000001 mm². Readability requires the estimated footprint of each text or symbol mark to fit and its font or symbol size to reach 1.2 mm. Font substitution, optical clarity, and print contrast require review on a physical sample.
 
-Cut paths follow each component's geometry. Windows that overlap or extend past the edge still have individual contours in the cutting group. Inspect and resolve those contours before production. Composition bleed adds page margin. Component bleed also extends the printable background beyond the nominal disc diameter. A component's window interiors remain printable until cut. Fonts remain SVG text and are subject to font substitution by external tools.
+Placement searches a bounded set of nearby positions, phases, and overlapping track assignments across at most 120 sampled stops. It evaluates the specified interval and cadence. Repetition and phase comparison in the analysis table are limited to 24 samples of lag and the first 40 windows with changing readable values.
+
+Overlapping cuts retain individual contours. Inspect and resolve seams and overlap before making a prototype. Bleed adds page margin, and reference images remain separate from production geometry.

@@ -33,11 +33,11 @@ describe('schema evolution and shape validation', () => {
       ],
     }
     const result = validateDocument(legacy)
-    expect(result.schemaVersion).toBe(3)
+    expect(result.schemaVersion).toBe(4)
     expect(result.discs.map(disc => disc.id)).toEqual(['a', 'b'])
     expect(result.discs[0].rotation).toEqual(independentRotation(100000))
-    expect(result.discs[0].tracks[0].segments).toHaveLength(360)
-    expect(result.discs[1].tracks[0].segments).toHaveLength(22)
+    expect(result.patterns[1].segments).toHaveLength(360)
+    expect(result.patterns[0].segments).toHaveLength(22)
     expect(result.currentStep).toBe(8)
   })
 
@@ -65,7 +65,7 @@ describe('schema evolution and shape validation', () => {
 it('migrates schema v2 without moving its rotating or stationary artwork', () => {
   const current = defaultDocument()
   const legacyDisc = {
-    ...current.discs[0], rotation: undefined, rotating: true, direction: -1,
+    ...current.discs[0], tracks: [], rotation: undefined, rotating: true, direction: -1,
     periodSteps: 14, initialAngleDeg: 7.25,
   }
   const cover = {
@@ -76,10 +76,10 @@ it('migrates schema v2 without moving its rotating or stationary artwork', () =>
     }],
   }
   const saved = validateDocument({ ...current, schemaVersion: 2, discs: [legacyDisc, cover], currentStep: 17 })
-  expect(saved.schemaVersion).toBe(3)
+  expect(saved.schemaVersion).toBe(4)
   expect(saved.discs[0].rotation).toEqual(independentRotation(14, -1))
   expect(saved.discs[1].rotation).toEqual({ mode: 'stationary' })
-  expect(saved.discs[1].windows).toEqual(cover.windows)
+  expect(JSON.parse(JSON.stringify(saved.discs[1].windows))).toEqual(cover.windows)
   const pose = new RotationSystem(saved.discs)
   expect(pose.phase(legacyDisc.id, saved.currentStep)).toBeCloseTo(7.25 + 360 - 360 * 3 / 14, 12)
   expect(pose.phase(cover.id, saved.currentStep)).toBe(340)

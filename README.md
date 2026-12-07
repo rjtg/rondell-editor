@@ -1,6 +1,6 @@
 # Rondell Editor
 
-Design and simulate concentric rotating discs, segmented tracks, and stationary inspection windows in a browser. The editor runs locally with no backend, accounts, or runtime services.
+Design and simulate stacked concentric sheets with printed tracks and composite inspection displays in a browser. The editor runs locally with no backend, accounts, or runtime services.
 
 ## GitHub Pages
 
@@ -15,16 +15,17 @@ npm ci
 npm run dev
 ```
 
-Open the URL Vite prints. The editor starts with an abstract three-disc example. Choose **New** for a blank canvas.
+Open the URL Vite prints. Choose **New** for a blank canvas or pick one of six **Built-in examples** to explore interleaved sheets, composite displays, repeated values, coupling, manual indexing, and placement search.
 
 ## Design and simulate
 
-1. Set the canvas diameter, steps per cycle, and time unit in **Document settings**.
-2. Add discs and stationary layers. Select a layer to edit its name, diameter, phase, visibility, opacity, and motion. The Layers list runs front to back. Use **Raise**, **Lower**, and **Isolate** to arrange or inspect layers.
-3. Add tracks and configure their radii, widths, starting angles, and segments. Equal segments fill the circle. Variable sweeps run consecutively from the track's start angle, leaving a gap when they total less than 360°. Configure each segment's text, value, fill, and symbol.
-4. Add windows to a stationary layer. Position them with the canvas handle or the numerical fields, and choose a layer below the cover as the inspection target. SVG cutouts reveal the actual layers below the cover, including anything between the cover and the target.
-5. Pan with Shift + drag and zoom with the toolbar or wheel. Drag the selected layer's diameter, rotation, track radius, or window handle. **Snap** rounds distances to 1 mm and angular gestures to the **Angle snap** increment. Use **Undo** and **Redo** for design edits.
-6. Step or play through the timeline. The cycle counter follows the configured cycle length. Independent discs use their own periods, and coupled discs follow their drivers. The analysis panel reports the combined rotation period, window state and transition frequencies, unchanged intervals, and simultaneous changes. Download the full sample trace and aggregate statistics as CSV files.
+1. Set the canvas diameter, steps per cycle, and time unit in **Document settings**. Use **Pattern library** to create and name reusable segment patterns.
+2. Add discs and stationary covers. Select **Opaque** or **Transparent** substrate, then set artwork opacity, thickness, and the gap below each sheet. The layer list runs front to back. Use **Raise**, **Lower**, and **Isolate** to arrange or inspect sheets.
+3. Add tracks and set their radius, width, and phase. Assign an existing **Shared pattern**, or make a separate copy for one track. **Duplicate track** keeps the pattern linked and looks for an open radius. Edit sector sweeps and add labeled fields and symbols to a segment.
+4. Add a **Display group** on a stationary cover and add apertures inside it. Set **Target layer** and **Target track** for diagnostics. **Fit aperture to target track** centers and sizes the selected aperture. The assembled view still follows the physical stack.
+5. Pan with Shift + drag and zoom with the toolbar or wheel. Use canvas handles or numerical fields for placement. **Snap** uses 1 mm distances and the selected angular increment. Grouped apertures and display centers snap to the radial grid. **Construction** outlines the parts, and **Exploded** spreads the layers beside a cross-section with exaggerated heights.
+6. Step or play through the timeline. **Manual indexing** assigns its own detent count to a layer. **Advance detents** moves each indexed sheet one position. Adjust an individual sheet with its detent buttons or drag and release; **Match timeline index** clears its mismatch.
+7. In **Simulation analysis**, set a step range and use **Analyze interval** to compare sector crossings, readable value changes, simultaneous events, unchanged durations, and repeated or phase-shifted patterns. Choose a placement target and objective and select **Find placements** to try nearby track and aperture arrangements. **Apply placement** is undoable.
 
 Import optional SVG, PNG, JPEG, or WebP underlays from **Document settings**. Reference nodes and links provide separate layout annotations.
 
@@ -36,9 +37,9 @@ Drag the rotation handle to turn a disc continuously through multiple revolution
 
 ## Save and export
 
-Use **Save JSON** and **Open JSON** for complete documents. The editor migrates v1 and v2 files to the current schema. Enable **Autosave** to keep one document in the current browser profile. Download JSON for a portable copy.
+Use **Save JSON** and **Open JSON** for complete documents. The editor migrates v1 through v3 files to schema v4. Enable **Autosave** to keep one document in the current browser profile. Download JSON for a portable copy.
 
-Use **Export SVG** for the selected component or the visible composition. SVG page units and viewBox coordinates map 1:1 to millimeters. Separate groups hold artwork, cutting outlines, alignment marks, and optional references. A component uses its initial orientation and can extend its background by the chosen bleed. The composition uses the current step and any manual rotation. PNG, JPEG, and WebP references remain embedded raster images when included in an SVG.
+Use **Export SVG** for the selected component or the visible composition. SVG page units and viewBox coordinates map 1:1 to millimeters. Separate groups hold artwork, cutting outlines, alignment marks, and optional references. A component exports its initial artwork orientation on a clear page. Enable cutting outlines for the substrate and aperture contours. Bleed expands the page margin. The composition uses the current step and any manual rotation. PNG, JPEG, and WebP references remain embedded raster images when included in an SVG.
 
 Before cutting, print at actual size, measure the 10 mm calibration bar, and inspect every contour, especially overlapping windows or windows that cross the disc edge. Test fit with a physical prototype.
 
@@ -53,3 +54,5 @@ npm run test:e2e
 ```
 
 See [requirements and limits](docs/requirements.md) and [technical architecture](docs/architecture.md).
+
+See the [Issue #2 implementation and verification report](docs/issue-2-verification.md) for example walkthroughs and model limits.
