@@ -1,4 +1,9 @@
 import './style.css'
+import { applyPlacement } from './placement'
+import { examples } from './examples'
+import { compressedLabels } from './arc-label'
+import { stackWarnings, trackSegments } from './assembly'
+import { crossSection, type AssemblyView } from './render'
 import { analysisPanel, visibleStates } from './analysis-ui'
 import { Canvas } from './canvas'
 import { exportDialog } from './export-ui'
@@ -6,7 +11,7 @@ import { button, row } from './forms'
 import { blankDocument, defaultDocument, makeDisc, MAX_STEP, newId, validateDocument, type Disc } from './model'
 import { properties, type Edit, type Selection } from './properties'
 import { readReference, referenceProperties } from './references'
-import { formatFraction, RotationSystem } from './rotation'
+import { formatFraction, indexedState, RotationSystem } from './rotation'
 import { inspectWindows, prepareWindows } from './simulation'
 import { EditorState } from './state'
 
@@ -18,7 +23,10 @@ root.innerHTML = `
 <header class="masthead">
   <h1>Rondell Editor</h1>
   <div class="toolbar">
-    <button id="new">New</button><button id="example">Example</button>
+    <button id="new">New</button>
+    <label>Built-in example <select id="example-choice">
+      <option value="">Choose example</option><option value="basic">Basic discs</option>${examples.map(example => `<option value="${example.id}">${example.label}</option>`).join('')}
+    </select></label>
     <button id="load">Open JSON</button><button id="save">Save JSON</button><button id="svg">Export SVG</button>
     <input id="file" type="file" accept="application/json,.json" hidden>
     <input id="reference-file" type="file" accept="image/svg+xml,image/png,image/jpeg,image/webp" hidden>
@@ -37,20 +45,25 @@ root.innerHTML = `
   <section class="stage" aria-label="Editor canvas">
     <div class="toolbar canvas-bar">
       <button id="zoom-out" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="zoom-in" aria-label="Zoom in">+</button>
+      <label>View <select id="assembly-view">
+        <option value="assembled">Assembled</option><option value="construction">Construction</option><option value="exploded">Exploded</option>
+      </select></label>
       <label class="toggle"><input id="snap" type="checkbox" checked> Snap</label>
       <label class="angle-snap">Angle snap (°) <input id="angle-snap" type="number" min="0.001" max="360" step="any" value="5"></label>
       <span class="hint">Shift + drag to pan</span>
     </div>
     <div id="preview"></div>
+    <div id="cross-section" hidden></div>
     <div class="toolbar timeline" aria-label="Timeline">
       <button id="reset">Reset</button><button id="previous" aria-label="Previous step">−1</button>
       <label>Step <input id="step" type="number" min="0" max="${MAX_STEP}" step="1"></label>
-      <button id="next" aria-label="Next step">+1</button><button id="cycle">+ cycle</button>
+      <button id="next" aria-label="Next step">+1</button><button id="cycle">+ cycle</button><button id="advance-detents" hidden>Advance detents</button>
       <button id="play">Play</button>
       <label>Steps/s <input id="speed" type="number" min="0.25" max="60" step="0.25" value="4"></label>
     </div>
     <div id="positions" aria-label="Angular positions"></div>
     <div id="window-states"></div>
+    <details id="assembly-checks"><summary>Assembly checks</summary><ul id="stack-warnings"></ul></details>
   </section>
   <aside class="inspector" aria-label="Properties">
     <h2>Properties</h2>
@@ -120,17 +133,20 @@ const edit: Edit = (change, structural) => {
 }
 
 function choose(layer: string, track?: string, segment?: string): void {
-  if (selection.layer !== layer) selection.window = undefined
+  if (selection.layer !== layer) {
+    selection.window = undefined
+    selection.group = undefined
+  }
   Object.assign(selection, { layer, track, segment })
   if (isolate && isolate !== layer) isolate = layer || undefined
   refresh(true)
 }
 
 const canvas = new Canvas(get('preview'), edit, choose, stop, renderPose)
-const analysis = analysisPanel(get('analysis'), () => store.document, download)
+const analysis = analysisPanel(get('analysis'), () => store.document, download, placement => edit(next => applyPlacement(next, placement), true))
 let rotation = new RotationSystem(store.document.discs)
 let prepared = prepareWindows(store.document)
-let preparedRevision = documentRevision
+let preparedRevision = -1
 
 function refresh(structural = false): void {
   const config = store.document
@@ -141,6 +157,18 @@ function refresh(structural = false): void {
   if (preparedRevision !== documentRevision) {
     prepared = prepareWindows(config)
     rotation = new RotationSystem(config.discs)
+    const patterns = new Map(config.patterns.map(pattern => [pattern.id, pattern]))
+    const labelWarnings = config.discs.flatMap(disc => disc.tracks.flatMap(track => {
+      const compressed = compressedLabels(track, trackSegments(track, patterns.get(track.patternId)!), disc.initialAngleDeg)
+      return compressed ? [`${disc.name} / ${track.name}: ${compressed} undersized labels or symbols. Shorten labels or enlarge the track or its sectors.`] : []
+    }))
+    const warnings = [...stackWarnings(config.discs), ...labelWarnings].map(message => {
+      const item = document.createElement('li')
+      item.textContent = message
+      return item
+    })
+    get('stack-warnings').replaceChildren(...warnings)
+    get('assembly-checks').hidden = !warnings.length
     preparedRevision = documentRevision
   }
   get('period').textContent = config.discs.some(disc => disc.rotation.mode !== 'stationary')
@@ -165,6 +193,10 @@ function refresh(structural = false): void {
 function renderTime(): void {
   const config = store.document
   canvas.show(config, selection, rotation, isolate)
+  const section = get('cross-section')
+  section.hidden = canvas.assemblyView !== 'exploded' || Boolean(isolate)
+  if (!section.hidden) section.replaceChildren(crossSection(config.discs))
+  get('advance-detents').hidden = !config.discs.some(disc => disc.rotation.mode === 'indexed')
   const step = get<HTMLInputElement>('step')
   if (document.activeElement !== step || timer === undefined) step.value = String(config.currentStep)
   renderPose(config, rotation)
@@ -179,6 +211,12 @@ function renderPose(config: typeof store.document, pose: RotationSystem): void {
     const phase = pose.phase(disc.id, config.currentStep)
     node.textContent = `${disc.name} · ${phase.toFixed(2)}°`
     node.dataset.discAngle = disc.id
+    const index = indexedState(disc, config.currentStep)
+    if (index) {
+      node.append(index.atStop
+        ? ` · Detent ${index.actual + 1}/${motion.mode === 'indexed' ? motion.detents : 0} (expected ${index.expected + 1})${index.mismatch ? ' · Index mismatch' : ''}`
+        : ' · Between detents')
+    }
     if (details.period) {
       node.append(` · Period ${formatFraction(details.period)} steps`)
       if (motion.mode === 'coupled') {
@@ -194,14 +232,20 @@ function renderPose(config: typeof store.document, pose: RotationSystem): void {
   const cycle = document.createElement('span')
   cycle.textContent = `Cycle ${Math.floor(config.currentStep / config.stepsPerCycle) + 1} · ${config.stepUnit} ${config.currentStep % config.stepsPerCycle}`
   get('positions').replaceChildren(cycle, ...angles)
-  get('window-states').replaceChildren(...visibleStates(inspectWindows(prepared, config.currentStep, pose)))
+  const validStops = !config.discs.some(disc => indexedState(disc, config.currentStep)?.atStop === false)
+  const windows = config.discs === store.document.discs ? prepared : prepareWindows(config)
+  if (validStops) get('window-states').replaceChildren(...visibleStates(inspectWindows(windows, config.currentStep, pose)))
+  else get('window-states').textContent = 'Window readability is evaluated at indexed stops.'
+
 }
 
 function updateLayerButton(node: HTMLButtonElement, disc: Disc): void {
-  node.title = `${disc.rotation.mode === 'stationary' ? 'Stationary layer' : disc.rotation.mode === 'coupled' ? 'Coupled disc' : 'Independent disc'}${disc.visible ? '' : ' · Hidden'}`
+  const motion = { stationary: 'Stationary layer', coupled: 'Coupled disc', independent: 'Independent disc', indexed: 'Indexed disc' }
+  const material = disc.substrate === 'transparent' ? 'Transparent substrate' : 'Opaque substrate'
+  node.title = `${motion[disc.rotation.mode]} · ${material}${disc.visible ? '' : ' · Hidden'}`
   const swatch = document.createElement('span')
   swatch.className = 'swatch'
-  swatch.style.backgroundColor = disc.color
+  if (disc.substrate === 'opaque') swatch.style.backgroundColor = disc.color
   node.replaceChildren(swatch, disc.name)
 }
 
@@ -240,7 +284,12 @@ function renderLayers(): void {
       row(button('Duplicate', duplicate), solo),
       button('Delete layer', () => edit(next => {
         next.discs = next.discs.filter(disc => disc.id !== selection.layer)
-        for (const layer of next.discs) layer.windows = layer.windows.filter(window => window.targetId !== selection.layer)
+        for (const layer of next.discs) for (const window of layer.windows) {
+          if (window.targetId === selection.layer) {
+            window.targetId = undefined
+            window.targetTrackId = undefined
+          }
+        }
       }, true)),
     )
   }
@@ -334,9 +383,22 @@ get<HTMLInputElement>('angle-snap').onchange = event => {
   else input.value = String(canvas.angleSnapDeg)
 }
 get('new').onclick = () => replace(blankDocument())
-get('example').onclick = () => replace(defaultDocument())
+get<HTMLSelectElement>('example-choice').onchange = event => {
+  const input = event.target as HTMLSelectElement
+  const example = examples.find(item => item.id === input.value)
+  if (example) replace(validateDocument(example.make()))
+  if (input.value === 'basic') replace(defaultDocument())
+  input.value = ''
+}
 get('previous').onclick = () => jog(-1)
 get('next').onclick = () => jog(1)
+get<HTMLSelectElement>('assembly-view').onchange = event => {
+  canvas.assemblyView = (event.target as HTMLSelectElement).value as AssemblyView
+  isolate = undefined
+  refresh(true)
+  canvas.reset()
+}
+get('advance-detents').onclick = () => { stop(); jog(1) }
 get('cycle').onclick = () => jog(store.document.stepsPerCycle)
 get('reset').onclick = () => seek(0)
 get('play').onclick = () => { if (timer === undefined) start(); else stop() }

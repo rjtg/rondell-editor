@@ -7,6 +7,12 @@ The editor uses Vite, strict TypeScript, DOM controls, and native SVG. Polygon c
 | Module | Responsibility |
 | --- | --- |
 | `model.ts` | Document types, initial data, validation, and schema migration. |
+| `assembly.ts` | Shared radial geometry, group poses, stacking checks, and elevations. |
+| `arc-label.ts` | Arc layout, reading direction, and curved glyph footprints. |
+| `radial-layout.ts`, `radial-layout-ui.ts` | Equal-width annular distribution, validation, and preview. |
+| `segment-sequence.ts`, `segment-band.ts` | Delimited row parsing, clipboard interaction, selection, and batch edits. |
+| `examples.ts` | Synthetic assembly and track-editing fixtures exposed in the editor. |
+| `placement.ts` | Bounded candidate generation and ranking through window inspection. |
 | `geometry.ts` | Polar coordinates, signed pointer-angle changes, and exact SVG arc paths. |
 | `rotation.ts` | Validates and resolves the driver graph, exact fractions, and shared poses. |
 | `regions.ts` | Polygon approximations, bounding tests, area, intersection, and subtraction. |
@@ -15,29 +21,32 @@ The editor uses Vite, strict TypeScript, DOM controls, and native SVG. Polygon c
 | `state.ts` | Validated edits and bounded undo/redo history. Timeline navigation is separate from edit history. |
 | `canvas.ts` | Viewport transforms, pan, zoom, and transactional pointer gestures. |
 | `main.ts`, `properties.ts`, `forms.ts` | Browser editor wiring, layer order, property forms, file operations, and playback. |
+| `pattern-ui.ts`, `window-ui.ts` | Pattern library and instances, composite group controls, and aperture fitting. |
 | `analysis-ui.ts`, `export-ui.ts`, `references.ts` | Analysis presentation, export controls, and reference editing. |
 
 ## Document schema
 
-Schema v3 stores `canvasDiameterMm`, `stepsPerCycle`, `stepUnit`, `currentStep`, `discs`, `references`, `nodes`, and `links`. The disc array is ordered back to front. IDs remain stable across edits and round trips. Track and segment IDs are local to their parent, and windows use document-level layer IDs to reference targets.
+Schema v5 stores the document pattern library, physical disc stack, timeline, reference images, and reference graph. Track instances reference reusable pattern IDs, with stable local segment and track IDs. A cover stores its display groups and apertures. Grouped aperture poses use group-local millimeters and angles. Optional intended layer and track IDs belong to the diagnostic readout.
 
-The importer validates and reconstructs known fields, rejects unsupported schema versions, and leaves the working document intact on error. Migrating v1 preserves rotation settings, sorts layers by descending diameter as the bootstrap renderer did, and converts its period-derived division markers to an editable track with at most 360 divisions. Migrating v2 keeps saved stationary orientations and independent periods and directions. V3 stores a discriminated `rotation` object per disc, with a manual angle for independent discs or a driver ID, signed fraction, and direction for coupled discs. Manual offsets default to zero on migration.
+Imports reconstruct supported fields and check unique IDs, reference targets, the coupling graph, and valid ranges. The v1 migration sorts layers by descending diameter and preserves up to 360 period-derived sector marks. The v2 migration preserves stationary orientations and independent periods and directions. The v4 migration lifts each legacy track's inline sectors into a separate pattern, defaults the substrate to opaque, preserves the overall layer opacity, and gives each legacy layer a representative 0.5 mm thickness. V5 adds independent substrate opacity, per-track label orientation, and the document’s recent color palette. Earlier documents default to the track-following orientation and full opacity for opaque substrates.
 
 Text is inserted through DOM text nodes. Colors use six-digit hex notation. Reference assets are embedded as validated MIME types and base64 payloads in image elements. SVG references render in the browser's image context, including when embedded in an exported SVG, with active content disabled. Reference geometry is independent of the production shapes.
 
 ## Rotation and timeline state
 
-For an independent root, unwrapped displacement is its signed rate multiplied by the current step, plus its manual offset. A follower multiplies its driver's unwrapped displacement by its link ratio and adds its own initial angular offset to produce orientation. Initial angles never enter downstream displacement. A depth-first traversal detects cycles and resolves effective ratios independent of the stacking order.
+For an independent root, unwrapped displacement is its signed rate multiplied by the current step, plus its manual offset. A follower multiplies its driver's unwrapped displacement by its link ratio and adds its own initial angular offset to produce orientation. Downstream links use only driver displacement. A depth-first traversal detects cycles and resolves effective ratios independent of the stacking order.
 
 Rates, chained ratios, and displacement arithmetic use reduced BigInt fractions. The effective period in steps is the reciprocal of the absolute rate in turns per step. If a reduced rate is `p/q` turns per step, phase repeats after `q` integer steps. The combined repeat is the least common multiple of those denominators. The solver reduces angles modulo a turn only for the final rendered or analyzed phase.
+
+For an indexed root, the solver uses one signed detent per timeline step. The manual index offset is stored as a whole number. A pointer preview can use a fractional detent, and releasing the gesture settles the whole connected system to a valid stop. Inspection labels distinguish the temporary motion preview from readings evaluated at valid stops.
 
 The canvas sums signed changes between pointer bearings to preserve full turns and uses one undoable edit on release. Dragging a follower maps its angular change back to the independent root. Preview and window inspection use the draft pose during the gesture. Playback pauses at drag start. Timeline navigation changes only the step, and manual offsets are saved and included in interval analysis and composition export. Component export uses the design's initial angle.
 
 ## Rendering and analysis coordinates
 
-Geometry is expressed in millimeters around the shared origin in both the viewport and exported SVG. The preview changes viewBox to pan and zoom. Each rotating artwork group transforms by its phase at the current step. Stationary cutouts use luminance masks in shared coordinates, subtracting each aperture from its owning layer. Reordering controls which artwork appears through the physical aperture.
+The SVG renderer draws substrate and ink separately inside the physical disc mask, with aperture transforms shared by the region engine. Assembled mode follows actual front-to-back ordering. Construction displays substrate and aperture outlines, while exploded mode offsets the sheet artwork and adds a cross-section computed from accumulated gaps and thickness. Component export omits the substrate fill and exports the preserved cut geometry separately.
 
-The analysis computes the portion of a window inside its owner and target, subtracts opaque intervening layers, and reports translucent overlaps. It intersects the remaining region with segment shapes from the frontmost target track backward. Window geometry is prepared once per document edit. Each window caches a bounded number of resolved phases. Interval analysis runs in a browser worker and is invalidated when the design changes. The arc approximation is confined to analysis. The exported SVG preserves exact vector primitives and uses equal numeric viewBox dimensions and millimeter page dimensions.
+Window analysis walks the front-facing physical coverage inside the cutout. Opaque paint removes painted regions from the remaining viewing area. Opaque substrate removes the full uncut disc region. Translucent coverage produces a blended diagnostic. The same arc-layout routine places SVG text on self-contained numbered paths and defines conservative sector footprints for readability. Upright-at-initial-angle mode fixes each path’s direction before animation, so printed marks retain their orientation on the sheet. Segment IDs and readable field signatures are tracked independently. An analysis worker also ranks candidate placements by running the same inspection pipeline across the chosen steps, rejecting obstructed, ambiguous, or unreadable candidates. Draft geometry and rotation are rendered during pointer edits and committed as one undoable change.
 
 ## Verification
 

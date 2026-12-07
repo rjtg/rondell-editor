@@ -1,6 +1,7 @@
-import { button, field, row } from './forms'
+import { button, field, row, select, toggle } from './forms'
 import type { DocumentConfig } from './model'
 import type { AnalysisRequest, AnalysisResponse } from './analysis.worker'
+import type { Objective, Placement, PlacementRequest } from './placement'
 import { analysisCsv, statisticsCsv, type Analysis, type WindowState } from './simulation'
 
 function text(tag: 'p' | 'h3' | 'summary', value: string): HTMLElement {
@@ -33,13 +34,14 @@ function table(headers: string[]): { element: HTMLTableElement; add: (...values:
 
 export function visibleStates(states: WindowState[]): HTMLElement[] {
   if (!states.length) return []
-  const result = table(['Window', 'Target', 'Visible content', 'Geometry checks'])
-  for (const state of states) result.add(`${state.owner} / ${state.name}`, state.target, state.contents.join(', ') || 'None', state.flags.join(', ') || 'Clear')
+  const result = table(['Window', 'Target', 'Exposed segments', 'Readable values', 'Geometry checks'])
+  for (const state of states) result.add(`${state.owner} / ${state.name}`, state.target, state.contents.join(', ') || 'None', state.readings.join(', ') || 'None', state.flags.join(', ') || 'Clear')
   return [text('h3', 'Visible through windows'), result.element]
 }
 
 export function analysisPanel(
   host: HTMLElement, current: () => DocumentConfig, download: (name: string, content: string, type: string) => void,
+  apply: (placement: Placement) => void,
 ): { invalidate: () => void } {
   const results = document.createElement('div')
   const message = document.createElement('p')
@@ -57,52 +59,111 @@ export function analysisPanel(
   exportButton.disabled = true
   statsButton.disabled = true
   let worker: Worker | undefined
+  let hasResults = false
+  let objective: Objective = 'readable'
+  let selected = ''
+  let allowTargetSubstitutions = false
+  const placementControls = document.createElement('div')
+  const candidates = new Map<string, Pick<PlacementRequest, 'ownerId' | 'groupId' | 'windowId'>>()
+  function refreshTargets(): void {
+    candidates.clear()
+    const targets: [string, string][] = []
+    for (const disc of current().discs) {
+      for (const display of disc.groups) {
+        const key = `${disc.id}/group/${display.id}`
+        candidates.set(key, { ownerId: disc.id, groupId: display.id })
+        targets.push([key, `${disc.name} / ${display.name}`])
+      }
+      for (const window of disc.windows.filter(window => !window.groupId)) {
+        const key = `${disc.id}/window/${window.id}`
+        candidates.set(key, { ownerId: disc.id, windowId: window.id })
+        targets.push([key, `${disc.name} / ${window.name}`])
+      }
+    }
+    if (!candidates.has(selected)) selected = targets[0]?.[0] ?? ''
+    find.disabled = !selected
+    placementControls.replaceChildren(row(
+      select('Placement target', selected, targets, value => { selected = value }),
+      select<Objective>('Placement objective', objective, [
+        ['readable', 'Readable at every sample'], ['simultaneous', 'More simultaneous value changes'], ['stable', 'More unchanged samples'],
+      ], value => { objective = value }),
+      toggle('Allow target substitutions', allowTargetSubstitutions, value => { allowTargetSubstitutions = value }),
+      find,
+    ))
+  }
   function stop(): void {
     worker?.terminate()
     worker = undefined
     run.disabled = false
+    find.disabled = !selected
   }
-  const run = button('Analyze interval', () => {
+  function request(placement?: PlacementRequest): void {
     report = undefined
+    hasResults = false
     results.replaceChildren()
     exportButton.disabled = true
     statsButton.disabled = true
     try {
       worker = new Worker(new URL('./analysis.worker.ts', import.meta.url), { type: 'module' })
       run.disabled = true
-      message.textContent = 'Analyzing window states…'
+      find.disabled = true
+      message.textContent = placement ? 'Checking physically readable placements…' : 'Analyzing window states…'
       worker.onmessage = (event: MessageEvent<AnalysisResponse>) => {
         stop()
         if ('error' in event.data) {
           message.textContent = event.data.error
           return
         }
+        hasResults = true
+        if ('placements' in event.data) {
+          const { placements } = event.data
+          message.textContent = placements.length
+            ? `${placements.length} candidates readable at every sampled stop`
+            : 'No readable candidate in the searched positions and phases.'
+          const view = table(['Center (mm)', 'Angle', 'Track phase or targets', 'Simultaneous changes', 'Unchanged samples', ''])
+          for (const candidate of placements) view.add(
+            `${candidate.xMm.toFixed(2)}, ${candidate.yMm.toFixed(2)}`, `${candidate.angleDeg.toFixed(2)}°`,
+            candidate.track ? `${candidate.track.trackId} · ${candidate.track.phase.toFixed(2)}°`
+              : candidate.links?.map(link => link.trackId).join(', ') || 'Current',
+            candidate.simultaneous, candidate.unchanged, button('Apply placement', () => apply(candidate)),
+          )
+          if (placements.length) results.replaceChildren(view.element)
+          return
+        }
         report = event.data.report
         results.replaceChildren(...analysisTables(report))
         exportButton.disabled = false
         statsButton.disabled = false
-        message.textContent = `${report.rows.length} samples · ${report.simultaneous} samples with simultaneous changes`
+        message.textContent = `${report.rows.length} samples · ${report.simultaneous} simultaneous value changes · ${report.simultaneousSegments} simultaneous segment crossings`
       }
       worker.onerror = () => {
         stop()
         message.textContent = 'The analysis worker could not run.'
       }
-      worker.postMessage({ config: current(), start, end, interval } satisfies AnalysisRequest)
+      worker.postMessage({ config: current(), start, end, interval, placement } satisfies AnalysisRequest)
     } catch (error) {
       stop()
       message.textContent = error instanceof Error ? error.message : 'Analysis failed.'
     }
+  }
+  const run = button('Analyze interval', () => request())
+  const find = button('Find placements', () => {
+    const target = candidates.get(selected)
+    if (target) request({ ...target, objective, allowTargetSubstitutions, start, end, stride: interval })
   })
+  refreshTargets()
   host.append(row(
     field('First step', start, value => { start = value === '' ? NaN : Number(value) }, 'number'),
     field('Last step', end, value => { end = value === '' ? NaN : Number(value) }, 'number'),
     field('Sample every', interval, value => { interval = value === '' ? NaN : Number(value) }, 'number'),
     run, exportButton, statsButton,
-  ), message, results)
+  ), placementControls, message, results)
   return {
     invalidate: () => {
-      if (!report && !worker) return
+      refreshTargets()
+      if (!hasResults && !worker) return
       stop()
+      hasResults = false
       report = undefined
       exportButton.disabled = true
       statsButton.disabled = true
@@ -127,21 +188,25 @@ function analysisTables(report: Analysis): HTMLElement[] {
     details.append(text('summary', heading), result.element)
     return details
   }
-  const intervals = table(['First unchanged sample', 'Last unchanged sample'])
-  for (const interval of report.unchanged) intervals.add(interval.start, interval.end)
+  const intervals = table(['First unchanged sample', 'Last unchanged sample', 'Elapsed steps'])
+  for (const interval of report.unchanged) intervals.add(interval.start, interval.end, interval.end - interval.start)
   const unchanged = document.createElement('details')
   unchanged.append(text('summary', 'Unchanged intervals'), intervals.element)
 
-  const trace = table(['Step', 'Window states', 'Changed windows'])
+  const sequences = table(['First aperture', 'Second aperture', 'Relation', 'Lag (steps)'])
+  for (const item of report.sequences) sequences.add(item.first, item.second ?? '', item.kind, item.lag)
+  const patterns = document.createElement('details')
+  patterns.append(text('summary', 'Repeated and phase-shifted patterns'), sequences.element)
+  const trace = table(['Step', 'Readable values', 'Value changes', 'Segment crossings'])
   for (const sample of report.rows.slice(0, 100)) {
     trace.add(sample.step, sample.windows.map(window =>
-      `${window.name} · ${window.contents.join(', ') || 'None'}${window.flags.length ? ` (${window.flags.join(', ')})` : ''}`).join(' | '), sample.changes)
+      `${window.name} · ${window.readings.join(', ') || 'None'}${window.flags.length ? ` (${window.flags.join(', ')})` : ''}`).join(' | '), sample.changes, sample.segmentChanges)
   }
   const samples = document.createElement('details')
   samples.append(text('summary', report.rows.length > 100 ? 'First 100 samples (full trace in CSV)' : 'Sample trace'), trace.element)
   return [
     summary('State frequencies', report.frequencies.values()),
     summary('Transition frequencies', report.transitions.values()),
-    unchanged, samples,
+    unchanged, patterns, samples,
   ]
 }

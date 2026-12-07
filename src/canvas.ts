@@ -1,10 +1,11 @@
+import { assignPose, rotatePoint, snappedPosition, windowPose } from './assembly'
 import { angleDelta, normalizeAngle, polarPoint } from './geometry'
-import { MAX_MANUAL_ANGLE, type Disc, type DocumentConfig } from './model'
+import { MAX_MANUAL_ANGLE, MAX_STEP, type Disc, type DocumentConfig } from './model'
 import type { Edit, Selection } from './properties'
-import { buildPreview, element, windowShape } from './render'
+import { buildPreview, element, windowShape, type AssemblyView } from './render'
 import { RotationSystem } from './rotation'
 
-type Handle = 'diameter' | 'angle' | 'radius' | 'window'
+type Handle = 'diameter' | 'angle' | 'radius' | 'window' | 'window-size' | 'window-angle' | 'group' | 'group-angle' | 'group-size'
 type Point = { x: number; y: number }
 
 function bearing(point: Point): number {
@@ -28,6 +29,7 @@ export class Canvas {
   private drag?: Drag
   snap = true
   angleSnapDeg = 5
+  assemblyView: AssemblyView = 'assembled'
   private svg?: SVGSVGElement
 
   constructor(
@@ -89,7 +91,7 @@ export class Canvas {
       return
     }
     const start = this.point(event)
-    if (handle === 'angle') this.pause()
+    if (handle) this.pause()
     this.drag = {
       pointerId: event.pointerId, start, handle: handle ?? undefined, oldView: { ...this.view },
       layer: this.context.selection.layer, previousBearing: bearing(start), accumulated: 0,
@@ -135,6 +137,11 @@ export class Canvas {
     const rotation = context.rotation
     const rootId = rotation.details(disc.id).rootId
     const root = context.config.discs.find(item => item.id === rootId)!
+    if (root.rotation.mode === 'indexed') {
+      const delta = rotation.driverDelta(disc.id, drag.accumulated)
+      const indexOffset = root.rotation.indexOffset + delta * root.rotation.detents / (360 * root.rotation.direction)
+      return { ...root, rotation: { ...root.rotation, indexOffset } }
+    }
     if (root.rotation.mode !== 'independent') return root
     const delta = rotation.driverDelta(disc.id, snap(drag.accumulated))
     const offset = root.rotation.manualAngleDeg + delta
@@ -158,11 +165,55 @@ export class Canvas {
         if (track) track.radiusMm = Math.max(0.01, track.widthMm / 2, Math.min(disc.diameterMm / 2 - track.widthMm / 2, snap(radius, 1)))
         break
       }
-      case 'window': {
-        const window = disc.windows.find(item => item.id === selection?.window) ?? disc.windows[0]
-        if (window && this.drag) {
-          window.xMm = Math.max(-canvasSize, Math.min(canvasSize, snap(window.xMm + point.x - this.drag.start.x, 1)))
-          window.yMm = Math.max(-canvasSize, Math.min(canvasSize, snap(window.yMm + point.y - this.drag.start.y, 1)))
+      case 'window':
+      case 'window-angle':
+      case 'window-size': {
+        const window = disc.windows.find(item => item.id === selection?.window) ??
+          disc.windows.find(item => item.groupId === selection?.group)
+        if (!window || !this.drag) break
+        const world = windowPose(disc, window)
+        const relative = { x: point.x - world.xMm, y: point.y - world.yMm }
+        if (handle === 'window') {
+          const x = world.xMm + point.x - this.drag.start.x
+          const y = world.yMm + point.y - this.drag.start.y
+          // Keep established Cartesian snapping for standalone windows, and snap grouped apertures to the assembly grid.
+          const move = this.snap && window.groupId ? snappedPosition(x, y, this.angleSnapDeg) : { x: snap(x, 1), y: snap(y, 1) }
+          assignPose(disc, window, {
+            ...world, xMm: Math.max(-canvasSize, Math.min(canvasSize, move.x)), yMm: Math.max(-canvasSize, Math.min(canvasSize, move.y)),
+          })
+        } else if (handle === 'window-angle') {
+          window.angleDeg = normalizeAngle(snap(bearing(relative), this.angleSnapDeg) - (world.angleDeg - window.angleDeg))
+        } else {
+          const local = rotatePoint(relative.x, relative.y, -world.angleDeg)
+          const shape = window.shape
+          if (shape.kind === 'rectangle') {
+            shape.widthMm = Math.max(0.01, Math.min(canvasSize * 2, snap(Math.abs(local.x) * 2, 1)))
+            shape.heightMm = Math.max(0.01, Math.min(canvasSize * 2, snap(Math.abs(local.y) * 2, 1)))
+          } else if (shape.kind === 'circle') {
+            shape.radiusMm = Math.max(0.01, Math.min(canvasSize, snap(Math.hypot(local.x, local.y), 1)))
+          } else {
+            shape.outerMm = Math.max(shape.innerMm + 0.01, Math.min(canvasSize, snap(Math.hypot(local.x, local.y), 1)))
+          }
+        }
+        break
+      }
+      case 'group':
+      case 'group-angle':
+      case 'group-size': {
+        const group = disc.groups.find(item => item.id === selection?.group)
+        if (!group || !this.drag) break
+        if (handle === 'group') {
+          const x = group.xMm + point.x - this.drag.start.x
+          const y = group.yMm + point.y - this.drag.start.y
+          const move = this.snap ? snappedPosition(x, y, this.angleSnapDeg) : { x, y }
+          group.xMm = Math.max(-canvasSize, Math.min(canvasSize, move.x))
+          group.yMm = Math.max(-canvasSize, Math.min(canvasSize, move.y))
+        } else if (handle === 'group-angle') {
+          group.angleDeg = snap(bearing({ x: point.x - group.xMm, y: point.y - group.yMm }), this.angleSnapDeg)
+        } else {
+          const local = rotatePoint(point.x - group.xMm, point.y - group.yMm, -group.angleDeg)
+          group.widthMm = Math.max(0.01, Math.min(canvasSize * 2, snap(Math.abs(local.x) * 2, 1)))
+          group.heightMm = Math.max(0.01, Math.min(canvasSize * 2, snap(Math.abs(local.y) * 2, 1)))
         }
         break
       }
@@ -175,6 +226,9 @@ export class Canvas {
     this.drag = undefined
     if (commit && drag?.draft) {
       const disc = drag.draft
+      if (disc.rotation.mode === 'indexed') {
+        disc.rotation.indexOffset = Math.max(-MAX_STEP, Math.min(MAX_STEP, Math.round(disc.rotation.indexOffset)))
+      }
       this.edit(next => {
         const index = next.discs.findIndex(item => item.id === disc.id)
         if (index >= 0) next.discs[index] = disc
@@ -183,7 +237,7 @@ export class Canvas {
     }
     if (!commit && drag) Object.assign(this.view, { x: drag.oldView.x, y: drag.oldView.y })
     this.draw()
-    if (drag.handle === 'angle' && this.context) this.previewPose(this.context.config, this.context.rotation)
+    if (drag.handle && this.context) this.previewPose(this.context.config, this.context.rotation)
   }
 
   private draw(): void {
@@ -193,14 +247,15 @@ export class Canvas {
     const document = this.context.config
     const config = draft ? { ...document, discs: document.discs.map(item => item.id === draft.id ? draft : item) } : document
     const rotation = this.drag?.handle === 'angle' && draft ? new RotationSystem(config.discs) : this.context.rotation
-    const svg = buildPreview(config, isolate, rotation)
-    const size = (config.canvasDiameterMm + 16) / this.view.zoom
+    const mode = isolate ? 'assembled' : this.assemblyView
+    const svg = buildPreview(config, isolate, rotation, mode)
+    const size = (config.canvasDiameterMm * (mode === 'exploded' ? 1.8 : 1) + 16) / this.view.zoom
     svg.setAttribute('viewBox', `${this.view.x - size / 2} ${this.view.y - size / 2} ${size} ${size}`)
     const disc = config.discs.find(item => item.id === selection.layer)
-    if (disc && (isolate ? isolate === disc.id : disc.visible)) this.drawHandles(svg, disc, selection, size / 105, rotation.phase(disc.id, config.currentStep))
+    if (mode !== 'exploded' && disc && (isolate ? isolate === disc.id : disc.visible)) this.drawHandles(svg, disc, selection, size / 105, rotation.phase(disc.id, config.currentStep))
     this.svg = svg
     this.host.replaceChildren(svg)
-    if (this.drag?.handle === 'angle' && draft) this.previewPose(config, rotation)
+    if (this.drag?.handle && draft) this.previewPose(config, rotation)
   }
 
   private drawHandles(svg: SVGSVGElement, disc: Disc, selection: Selection, handleSize: number, phase: number): void {
@@ -224,10 +279,31 @@ export class Canvas {
       polarPoint(0, 0, disc.diameterMm / 2, phase))
     const track = disc.tracks.find(item => item.id === selection.track) ?? disc.tracks[0]
     if (track) handle('radius', 'Drag to move track radially', { x: -track.radiusMm, y: 0 })
-    const window = disc.windows.find(item => item.id === selection.window) ?? disc.windows[0]
-    if (window) {
+    const display = disc.groups.find(item => item.id === selection.group)
+    if (display) {
+      const at = (x: number, y: number) => {
+        const point = rotatePoint(x, y, display.angleDeg)
+        return { x: display.xMm + point.x, y: display.yMm + point.y }
+      }
+      handle('group', 'Move display group', at(-display.widthMm / 2 - handleSize * 2, 0))
+      handle('group-angle', 'Rotate display group', at(0, -display.heightMm / 2 - handleSize * 5))
+      handle('group-size', 'Resize display outline', at(display.widthMm / 2, display.heightMm / 2))
+    }
+    const selected = disc.windows.find(item => item.id === selection.window) ?? disc.windows.find(item => item.groupId === display?.id)
+    if (selected) {
+      const window = windowPose(disc, selected)
       group.append(windowShape(window, { fill: 'none', stroke: '#186b82', 'stroke-width': handleSize / 4, 'pointer-events': 'none' }))
-      handle('window', 'Drag to position window', { x: window.xMm, y: window.yMm })
+      const at = (x: number, y: number) => {
+        const point = rotatePoint(x, y, window.angleDeg)
+        return { x: window.xMm + point.x, y: window.yMm + point.y }
+      }
+      const { shape } = window
+      const extent = shape.kind === 'rectangle' ? shape.heightMm / 2 : shape.kind === 'circle' ? shape.radiusMm : shape.outerMm
+      const resize = shape.kind === 'rectangle' ? at(shape.widthMm / 2, shape.heightMm / 2) : at(extent, 0)
+      const left = shape.kind === 'rectangle' ? shape.widthMm / 2 : extent
+      handle('window', 'Drag to position window', at(-left - handleSize * 2, 0))
+      handle('window-size', 'Resize aperture', resize)
+      if (shape.kind !== 'circle') handle('window-angle', 'Rotate aperture', at(0, -extent - handleSize * 2))
     }
     svg.append(group)
   }
