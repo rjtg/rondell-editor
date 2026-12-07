@@ -1,11 +1,12 @@
+import { RotationSystem } from './rotation'
 import { describe, expect, it } from 'vitest'
-import { blankDocument, makeDisc, makeSegment, makeTrack, type InspectionWindow } from './model'
-import { analysisCsv, analyze, inspectWindows, prepareWindows, repetitionPeriod } from './simulation'
+import { blankDocument, independentRotation, makeDisc, makeSegment, makeTrack, type InspectionWindow } from './model'
+import { analysisCsv, analyze, inspectWindows, prepareWindows } from './simulation'
 
 function fixture() {
   const config = blankDocument()
   const disc = makeDisc('disc', 'Disc A', 200)
-  disc.periodSteps = 4
+  disc.rotation = independentRotation(4)
   const track = makeTrack('track', 100, 4)
   track.radiusMm = 60
   track.widthMm = 30
@@ -22,14 +23,19 @@ function fixture() {
   return { config, disc, cover, track, window }
 }
 
+function inspect(config: ReturnType<typeof blankDocument>) {
+  return inspectWindows(prepareWindows(config), 0, new RotationSystem(config.discs))
+}
+
 describe('window geometry and analysis', () => {
   it('reveals successive segments with fixed windows on a stationary layer', () => {
     const { config } = fixture()
     const windows = prepareWindows(config)
-    expect([0, 1, 2, 3, 4].map(step => inspectWindows(windows, step)[0].contents)).toEqual([
+    const rotation = new RotationSystem(config.discs)
+    expect([0, 1, 2, 3, 4].map(step => inspectWindows(windows, step, rotation)[0].contents)).toEqual([
       ['A'], ['D'], ['C'], ['B'], ['A'],
     ])
-    expect(inspectWindows(windows, 0)[0].flags).toEqual(['partial'])
+    expect(inspectWindows(windows, 0, rotation)[0].flags).toEqual(['partial'])
   })
 
   it('detects a sub-degree slice inside a wide window and matches multiple contents', () => {
@@ -40,7 +46,7 @@ describe('window geometry and analysis', () => {
     thin.text = 'Thin'
     thin.sweepDeg = 0.001
     track.segments = [thin, { ...track.segments[0], sweepDeg: 20 }]
-    const [state] = inspectWindows(prepareWindows(config), 0)
+    const [state] = inspect(config)
     expect(state.contents).toContain('Thin')
     expect(state.flags).toContain('ambiguous')
   })
@@ -49,35 +55,35 @@ describe('window geometry and analysis', () => {
     const { config, cover } = fixture()
     const blocker = makeDisc('blocker', 'Blocker', 170)
     config.discs.splice(1, 0, blocker)
-    expect(inspectWindows(prepareWindows(config), 0)[0]).toMatchObject({ contents: [], flags: ['obstructed'] })
+    expect(inspect(config)[0]).toMatchObject({ contents: [], flags: ['obstructed'] })
     blocker.opacity = 0.5
-    expect(inspectWindows(prepareWindows(config), 0)[0].flags).toContain('blended')
+    expect(inspect(config)[0].flags).toContain('blended')
     blocker.visible = false
-    expect(inspectWindows(prepareWindows(config), 0)[0].contents).toEqual(['A'])
+    expect(inspect(config)[0].contents).toEqual(['A'])
     cover.visible = false
-    expect(inspectWindows(prepareWindows(config), 0)[0]).toMatchObject({ flags: ['hidden'], contents: [] })
+    expect(inspect(config)[0]).toMatchObject({ flags: ['hidden'], contents: [] })
   })
 
   it('detects small aperture overlap, owner overflow and a reordered target', () => {
     const { config, cover, window, disc } = fixture()
     cover.windows.push({ ...window, id: 'other', xMm: 7.999 })
-    expect(inspectWindows(prepareWindows(config), 0)[0].flags).toContain('overlap')
+    expect(inspect(config)[0].flags).toContain('overlap')
     cover.windows[1].xMm = 8
-    expect(inspectWindows(prepareWindows(config), 0)[0].flags).toContain('touching')
+    expect(inspect(config)[0].flags).toContain('touching')
     window.yMm = -99
-    expect(inspectWindows(prepareWindows(config), 0)[0].flags).toContain('outside')
+    expect(inspect(config)[0].flags).toContain('outside')
     window.yMm = -60
     config.discs = [cover, disc]
-    expect(inspectWindows(prepareWindows(config), 0)[0].flags).toContain('obstructed')
+    expect(inspect(config)[0].flags).toContain('obstructed')
   })
 
   it('distinguishes annular holes and translated sectors', () => {
     const { config, window } = fixture()
     window.shape = { kind: 'sector', innerMm: 2, outerMm: 4, sweepDeg: 25 }
     window.angleDeg = 100
-    expect(inspectWindows(prepareWindows(config), 0)[0].contents).toEqual(['A'])
+    expect(inspect(config)[0].contents).toEqual(['A'])
     window.yMm = -5
-    expect(inspectWindows(prepareWindows(config), 0)[0].contents).toEqual(['Background'])
+    expect(inspect(config)[0].contents).toEqual(['Background'])
   })
 
   it('analyzes state counts, transition counts, simultaneous changes and unchanged intervals', () => {
@@ -97,9 +103,21 @@ describe('window geometry and analysis', () => {
   it('calculates independent combined cycles with arbitrary precision', () => {
     const discs = [99991, 99989, 99971, 99961].map((period, i) => ({
       ...makeDisc(`disc-${i}`, 'Disc', 200),
-      periodSteps: period,
+      rotation: independentRotation(period),
     }))
-    expect(repetitionPeriod(discs)).toBe(99991n * 99989n * 99971n * 99961n)
-    expect(repetitionPeriod([...discs, { ...discs[0], periodSteps: 2, rotating: false }])).toBe(repetitionPeriod(discs))
+    expect(new RotationSystem(discs).repetitionPeriod()).toBe(99991n * 99989n * 99971n * 99961n)
+    expect(new RotationSystem([...discs, makeDisc('still', 'Cover', 200, false)]).repetitionPeriod()).toBe(new RotationSystem(discs).repetitionPeriod())
   })
+})
+
+it('resolves a follower through a fixed window identically for timeline and manual motion', () => {
+  const { config, disc } = fixture()
+  const driver = { ...makeDisc('driver', 'Disc B', 90), rotation: independentRotation(4) }
+  config.discs.unshift(driver)
+  disc.rotation = { mode: 'coupled', driverId: driver.id, numerator: 1, denominator: 2, direction: 1 }
+  const timeline = analyze(config, 0, 8, 2)
+  expect(timeline.rows.map(row => row.windows[0].contents)).toEqual([['A'], ['D'], ['C'], ['B'], ['A']])
+  driver.rotation.manualAngleDeg = 360
+  const manual = analyze(config, 0, 4, 2)
+  expect(manual.rows.map(row => row.windows[0])).toEqual(timeline.rows.slice(2).map(row => row.windows[0]))
 })

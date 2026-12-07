@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { defaultDocument, validateDocument } from './model'
+import { defaultDocument, independentRotation, validateDocument } from './model'
+import { RotationSystem } from './rotation'
 
 describe('document schema', () => {
   it('round-trips through JSON', () => {
@@ -8,7 +9,7 @@ describe('document schema', () => {
   })
   it('rejects invalid period', () => {
     const doc = defaultDocument()
-    doc.discs[0].periodSteps = 0
+    doc.discs[0].rotation = independentRotation(0)
     expect(() => validateDocument(doc)).toThrow()
   })
   it('rejects duplicate IDs', () => {
@@ -32,9 +33,9 @@ describe('schema evolution and shape validation', () => {
       ],
     }
     const result = validateDocument(legacy)
-    expect(result.schemaVersion).toBe(2)
+    expect(result.schemaVersion).toBe(3)
     expect(result.discs.map(disc => disc.id)).toEqual(['a', 'b'])
-    expect(result.discs[0].periodSteps).toBe(100000)
+    expect(result.discs[0].rotation).toEqual(independentRotation(100000))
     expect(result.discs[0].tracks[0].segments).toHaveLength(360)
     expect(result.discs[1].tracks[0].segments).toHaveLength(22)
     expect(result.currentStep).toBe(8)
@@ -51,7 +52,7 @@ describe('schema evolution and shape validation', () => {
 
   it('rejects a dangling window target and accepts scratch designs', () => {
     const doc = defaultDocument()
-    doc.discs[0].rotating = false
+    doc.discs[0].rotation = { mode: 'stationary' }
     doc.discs[0].windows.push({
       id: 'window', name: 'Window', targetId: 'missing', xMm: 0, yMm: 0, angleDeg: 0, shape: { kind: 'circle', radiusMm: 5 },
     })
@@ -59,4 +60,27 @@ describe('schema evolution and shape validation', () => {
     doc.discs = []
     expect(validateDocument(doc)).toEqual(doc)
   })
+})
+
+it('migrates schema v2 without moving its rotating or stationary artwork', () => {
+  const current = defaultDocument()
+  const legacyDisc = {
+    ...current.discs[0], rotation: undefined, rotating: true, direction: -1,
+    periodSteps: 14, initialAngleDeg: 7.25,
+  }
+  const cover = {
+    ...legacyDisc, id: 'cover', rotating: false, initialAngleDeg: -20,
+    windows: [{
+      id: 'window', name: 'Window', targetId: legacyDisc.id, xMm: 0, yMm: 0,
+      angleDeg: 0, shape: { kind: 'circle', radiusMm: 3 },
+    }],
+  }
+  const saved = validateDocument({ ...current, schemaVersion: 2, discs: [legacyDisc, cover], currentStep: 17 })
+  expect(saved.schemaVersion).toBe(3)
+  expect(saved.discs[0].rotation).toEqual(independentRotation(14, -1))
+  expect(saved.discs[1].rotation).toEqual({ mode: 'stationary' })
+  expect(saved.discs[1].windows).toEqual(cover.windows)
+  const pose = new RotationSystem(saved.discs)
+  expect(pose.phase(legacyDisc.id, saved.currentStep)).toBeCloseTo(7.25 + 360 - 360 * 3 / 14, 12)
+  expect(pose.phase(cover.id, saved.currentStep)).toBe(340)
 })

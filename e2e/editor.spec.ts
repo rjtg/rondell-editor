@@ -231,4 +231,126 @@ test('reveals rotating artwork through a stationary circular mask and exports th
   expect(xml).toContain('width="216mm"')
   expect(xml).toContain('rotate(90)')
   expect(xml).toContain('mask="url(#rondell-cut-1)"')
+
+  const driver = {
+    ...disc, id: 'driver', name: 'Disc B', diameterMm: 30, tracks: [],
+    rotation: { mode: 'independent', periodSteps: 4, direction: 1, manualAngleDeg: 0 },
+  }
+  await page.locator('#file').setInputFiles({
+    name: 'coupled.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      schemaVersion: 3, canvasDiameterMm: 200, stepsPerCycle: 5, stepUnit: 'step', currentStep: 0,
+      discs: [
+        driver,
+        { ...disc, rotation: { mode: 'coupled', driverId: driver.id, numerator: 1, denominator: 2, direction: 1 } },
+        { ...cover, rotation: { mode: 'stationary' } },
+      ],
+      references: [], nodes: [], links: [],
+    })),
+  })
+  await expect(page.locator('[data-disc-angle="target"]')).toContainText('Driven by Disc B × 1/2')
+  expect(await readColors()).toEqual([[255, 0, 0, 255], [238, 238, 238, 255]])
+  await enter(page, 'Step', '2')
+  const timelineColors = await readColors()
+  expect(timelineColors).toEqual([[0, 255, 0, 255], [238, 238, 238, 255]])
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  await page.getByRole('button', { name: 'Disc B', exact: true }).click()
+  await enter(page, 'Manual rotation (°)', '180')
+  await page.getByRole('button', { name: 'Document settings', exact: true }).click()
+  expect(await readColors()).toEqual(timelineColors)
+})
+
+test('configures, drives, and reopens a coupled train with multi-turn canvas rotation', async ({ page }) => {
+  await page.goto('./')
+  const angle = (id: string) => page.locator(`[data-disc-angle="${id}"]`)
+  await page.getByRole('button', { name: 'Disc B', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Motion', exact: true }).selectOption('coupled')
+  await page.getByLabel('Driving disc').selectOption({ label: 'Disc A' })
+  await enter(page, 'Ratio numerator', '2')
+  await enter(page, 'Ratio denominator', '3')
+  await page.getByRole('button', { name: 'Disc C', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Motion', exact: true }).selectOption('coupled')
+  await page.getByLabel('Driving disc').selectOption({ label: 'Disc B' })
+  await enter(page, 'Ratio denominator', '2')
+  await page.getByLabel('Coupling direction').selectOption('opposite')
+  await enter(page, 'Initial angular offset (°)', '15')
+  await expect(angle('disc-c')).toContainText('-1/3 × Disc A')
+  await expect(page.locator('#period')).toContainText('72 steps')
+
+  await enter(page, 'Step', '24')
+  await expect(angle('disc-a')).toContainText('0.00°')
+  await expect(angle('disc-b')).toContainText('240.00°')
+  await expect(angle('disc-c')).toContainText('255.00°')
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  await page.getByRole('button', { name: 'Disc A', exact: true }).click()
+  const at = (bearing: number, radius = 180) => page.locator('#preview svg').evaluate((node, point) => {
+    const matrix = (node as SVGSVGElement).getScreenCTM()!
+    const radians = point.bearing * Math.PI / 180
+    const position = new DOMPoint(point.radius * Math.sin(radians), -point.radius * Math.cos(radians)).matrixTransform(matrix)
+    return { x: position.x, y: position.y }
+  }, { bearing, radius })
+  const start = await at(0)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  for (let bearing = 30; bearing <= 720; bearing += 30) {
+    const position = await at(bearing)
+    await page.mouse.move(position.x, position.y)
+    if (bearing === 360) await expect(angle('disc-b')).toContainText('240.00°')
+  }
+  await expect(angle('disc-b')).toContainText('120.00°')
+  await expect(angle('disc-c')).toContainText('135.00°')
+  await page.mouse.up()
+  await expect(page.getByLabel('Manual rotation (°)')).toHaveValue('720')
+  await expect(page.getByLabel('Step', { exact: true })).toHaveValue('0')
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(page.getByLabel('Manual rotation (°)')).toHaveValue('0')
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await expect(page.getByLabel('Manual rotation (°)')).toHaveValue('720')
+
+  await page.getByLabel('Snap', { exact: true }).uncheck()
+  const position = await at(12)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(position.x, position.y)
+  await page.mouse.up()
+  const manual = Number(await page.getByLabel('Manual rotation (°)').inputValue())
+  expect(manual).toBeGreaterThan(731)
+  expect(manual).toBeLessThan(733)
+  await enter(page, 'Manual rotation (°)', '720')
+  await page.getByLabel('Snap', { exact: true }).check()
+  await page.getByRole('button', { name: 'Disc B', exact: true }).click()
+  const follower = await at(120, 145)
+  const moved = await at(150, 145)
+  await page.mouse.move(follower.x, follower.y)
+  await page.mouse.down()
+  await page.mouse.move(moved.x, moved.y)
+  await page.mouse.up()
+  await expect(angle('disc-a')).toContainText('45.00°')
+  await expect(angle('disc-b')).toContainText('150.00°')
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(angle('disc-b')).toContainText('120.00°')
+
+  await page.getByRole('button', { name: 'Add stationary layer' }).click()
+  await page.getByRole('button', { name: 'Add window' }).click()
+  await page.getByLabel('Target layer').selectOption({ label: 'Disc B' })
+  await enter(page, 'Window X (mm)', '0')
+  await enter(page, 'Window Y (mm)', '-122')
+  const content = await page.locator('#window-states tbody td').nth(2).textContent()
+  expect(content).toBeTruthy()
+  expect(content).not.toBe('None')
+  await page.getByRole('button', { name: 'Analyze interval' }).click()
+  await expect(page.getByRole('button', { name: 'Download statistics CSV' })).toBeEnabled()
+
+  const save = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save JSON' }).click()
+  const path = await (await save).path()
+  const saved = JSON.parse(await readFile(path, 'utf8'))
+  expect(saved.schemaVersion).toBe(3)
+  expect(saved.discs[1].rotation).toEqual({ mode: 'coupled', driverId: 'disc-a', numerator: 2, denominator: 3, direction: 1 })
+  expect(saved.discs[2].rotation).toEqual({ mode: 'coupled', driverId: 'disc-b', numerator: 1, denominator: 2, direction: -1 })
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.locator('#file').setInputFiles(path)
+  await expect(angle('disc-b')).toContainText('120.00°')
+  await expect(angle('disc-c')).toContainText('-1/3 × Disc A')
+  await expect(page.locator('#window-states tbody td').nth(2)).toHaveText(content!)
 })

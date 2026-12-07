@@ -1,5 +1,6 @@
-import { angleAtStep, annularPath, polarPoint } from './geometry'
+import { annularPath, polarPoint } from './geometry'
 import type { Disc, DocumentConfig, InspectionWindow, Segment, Track } from './model'
+import { RotationSystem } from './rotation'
 
 const NS = 'http://www.w3.org/2000/svg'
 
@@ -68,7 +69,7 @@ function drawTrack(track: Track): SVGGElement {
 }
 
 function drawDisc(
-  disc: Disc, step: number, defs: SVGDefsElement, size: number, index: number, bleed = 0, printComponent = false,
+  disc: Disc, phase: number, defs: SVGDefsElement, size: number, index: number, bleed = 0, printComponent = false,
 ): SVGGElement {
   const radius = disc.diameterMm / 2
   const layer = element('g', { opacity: disc.opacity, 'data-layer': disc.id })
@@ -83,7 +84,7 @@ function drawDisc(
     defs.append(mask)
     layer.setAttribute('mask', `url(#${maskId})`)
   }
-  const artwork = element('g', { transform: `rotate(${angleAtStep(disc, step)})` })
+  const artwork = element('g', { transform: `rotate(${phase})` })
   artwork.append(element('circle', {
     r: radius + bleed, fill: disc.color, stroke: printComponent ? 'none' : '#273542', 'stroke-width': 0.35,
   }))
@@ -92,7 +93,7 @@ function drawDisc(
   return layer
 }
 
-export function buildPreview(config: DocumentConfig, isolateId?: string): SVGSVGElement {
+export function buildPreview(config: DocumentConfig, isolateId?: string, rotation = new RotationSystem(config.discs)): SVGSVGElement {
   const size = config.canvasDiameterMm
   const margin = 8
   const half = size / 2 + margin
@@ -104,7 +105,7 @@ export function buildPreview(config: DocumentConfig, isolateId?: string): SVGSVG
   if (!isolateId) svg.append(referenceImages(config))
   config.discs.forEach((disc, index) => {
     if (isolateId ? disc.id !== isolateId : !disc.visible) return
-    svg.append(drawDisc(disc, config.currentStep, defs, size, index))
+    svg.append(drawDisc(disc, rotation.phase(disc.id, config.currentStep), defs, size, index))
   })
   if (!isolateId) svg.append(referenceGraph(config))
   svg.append(element('path', { d: 'M-2,0 H2 M0,-2 V2', stroke: '#172732', 'stroke-width': 0.4, 'pointer-events': 'none' }))
@@ -174,8 +175,10 @@ export function buildExport(config: DocumentConfig, options: ExportOptions): SVG
   }
   if (options.artwork) {
     const artwork = element('g', { id: 'printable-content' })
+    const rotation = new RotationSystem(config.discs)
+    const step = config.currentStep
     discs.forEach((disc, index) => artwork.append(drawDisc(
-      disc, component ? 0 : config.currentStep, defs, pageSize, index, component ? bleed : 0, Boolean(component),
+      disc, component ? disc.initialAngleDeg : rotation.phase(disc.id, step), defs, pageSize, index, component ? bleed : 0, Boolean(component),
     )))
     svg.append(artwork)
   }

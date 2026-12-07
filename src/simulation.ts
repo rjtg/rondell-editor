@@ -1,4 +1,4 @@
-import { angleAtStep } from './geometry'
+import { RotationSystem } from './rotation'
 import { MAX_STEP, type Disc, type DocumentConfig, type InspectionWindow, type Segment } from './model'
 import { boundariesMeet, couldIntersect, emptyRegion, hasArea, intersect, losesArea, sector, subtract, windowRegion, type Region } from './regions'
 
@@ -24,18 +24,6 @@ type PreparedWindow = {
   visible: Region
   flags: StateFlag[]
   cache: Map<number, WindowState>
-}
-
-export function repetitionPeriod(discs: Disc[]): bigint {
-  const gcd = (a: bigint, b: bigint): bigint => {
-    while (b !== 0n) [a, b] = [b, a % b]
-    return a
-  }
-  return discs.reduce((combination, disc) => {
-    if (!disc.rotating) return combination
-    const period = BigInt(disc.periodSteps)
-    return combination / gcd(combination, period) * period
-  }, 1n)
 }
 
 function prepareTracks(disc: Disc): PreparedTrack[] {
@@ -94,9 +82,9 @@ export function prepareWindows(config: DocumentConfig): PreparedWindow[] {
   return windows
 }
 
-export function inspectWindows(windows: PreparedWindow[], step: number): WindowState[] {
+export function inspectWindows(windows: PreparedWindow[], step: number, rotation: RotationSystem): WindowState[] {
   return windows.map(({ key, window, owner, target, tracks, visible, flags, cache }) => {
-    const phase = angleAtStep(target, step)
+    const phase = rotation.phase(target.id, step)
     const cached = cache.get(phase)
     if (cached) return cached
     const result = new Set(flags)
@@ -164,6 +152,7 @@ export function analyze(config: DocumentConfig, start: number, end: number, stri
   const count = Math.floor((end - start) / stride) + 1
   if (count > 5000) throw new Error('Choose at most 5,000 samples or increase the sample interval.')
   const windows = prepareWindows(config)
+  const rotation = new RotationSystem(config.discs)
   if (!windows.length) throw new Error('Add an inspection window before running analysis.')
   if (windows.length * count > 15_000) throw new Error('Reduce the sample count for this number of windows.')
   const result: Analysis = { rows: [], frequencies: new Map(), transitions: new Map(), unchanged: [], simultaneous: 0 }
@@ -172,7 +161,7 @@ export function analyze(config: DocumentConfig, start: number, end: number, stri
   let previousLabel = ''
   for (let index = 0; index < count; index++) {
     const step = start + stride * index
-    const current = inspectWindows(windows, step)
+    const current = inspectWindows(windows, step, rotation)
     const previous = result.rows.at(-1)
     const changes = previous ? current.filter((window, i) => window.signature !== previous.windows[i].signature).length : 0
     const signature = JSON.stringify(current.map(window => window.signature))

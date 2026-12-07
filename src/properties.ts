@@ -1,6 +1,7 @@
 import { button, field, group, numeric, row, select, toggle } from './forms'
-import { makeSegment, makeTrack, MAX_SEGMENTS, newId, symbols } from './model'
-import type { Disc, DocumentConfig, InspectionWindow, Segment, Track } from './model'
+import { independentRotation, makeSegment, makeTrack, MAX_SEGMENTS, newId, symbols } from './model'
+import type { Disc, DocumentConfig, InspectionWindow, Rotation, Segment, Track } from './model'
+import { driverCandidates } from './rotation'
 
 export type Edit = (change: (draft: DocumentConfig) => void, structural?: boolean) => void
 
@@ -37,21 +38,55 @@ export function properties(config: DocumentConfig, selection: Selection, edit: E
     if (draft) change(draft)
   }, structural)
 
+  const motion = disc.rotation
+  const drivers = driverCandidates(config.discs, disc.id)
+  const modes: [Rotation['mode'], string][] = [['stationary', 'Stationary'], ['independent', 'Independent rotation']]
+  if (drivers.length) modes.push(['coupled', 'Coupled rotation'])
   const layer = group('Layer',
     field('Name', disc.name, value => editDisc(next => { next.name = value })),
-    select('Motion', disc.rotating ? 'rotating' : 'stationary', [['rotating', 'Rotating'], ['stationary', 'Stationary']], value =>
-      editDisc(next => { next.rotating = value === 'rotating' }, true)),
+    select('Motion', motion.mode, modes, mode => editDisc(next => {
+      if (mode === 'stationary') next.rotation = { mode }
+      else if (mode === 'independent') next.rotation = independentRotation()
+      else next.rotation = { mode, driverId: drivers[0].id, numerator: 1, denominator: 1, direction: 1 }
+    }, true)),
     numeric('Diameter (mm)', disc.diameterMm, value => editDisc(next => { next.diameterMm = value })),
-    numeric('Initial angle (°)', disc.initialAngleDeg, value => editDisc(next => { next.initialAngleDeg = value })),
+    numeric(motion.mode === 'coupled' ? 'Initial angular offset (°)' : 'Initial angle (°)', disc.initialAngleDeg,
+      value => editDisc(next => { next.initialAngleDeg = value })),
     field('Fill', disc.color, value => editDisc(next => { next.color = value }), 'color'),
     numeric('Opacity (0–1)', disc.opacity, value => editDisc(next => { next.opacity = value })),
     toggle('Visible', disc.visible, value => editDisc(next => { next.visible = value })),
   )
-  if (disc.rotating) layer.append(
-    numeric('Period (steps/revolution)', disc.periodSteps, value => editDisc(next => { next.periodSteps = value })),
-    select('Direction', disc.direction === 1 ? 'cw' : 'ccw', [['cw', 'Clockwise'], ['ccw', 'Counterclockwise']], value =>
-      editDisc(next => { next.direction = value === 'cw' ? 1 : -1 })),
+  if (motion.mode === 'independent') layer.append(
+    numeric('Period (steps/revolution)', motion.periodSteps, value => editDisc(next => {
+      if (next.rotation.mode === 'independent') next.rotation.periodSteps = value
+    })),
+    select('Direction', motion.direction === 1 ? 'cw' : 'ccw', [['cw', 'Clockwise'], ['ccw', 'Counterclockwise']],
+      value => editDisc(next => {
+        if (next.rotation.mode === 'independent') next.rotation.direction = value === 'cw' ? 1 : -1
+      })),
+    numeric('Manual rotation (°)', motion.manualAngleDeg, value => editDisc(next => {
+      if (next.rotation.mode === 'independent') next.rotation.manualAngleDeg = value
+    })),
   )
+  if (motion.mode === 'coupled') {
+    const hint = document.createElement('p')
+    hint.className = 'hint'
+    hint.textContent = 'Transmission ratio = follower displacement ÷ driver displacement. A negative numerator reverses direction, and Opposite reverses it again.'
+    layer.append(
+      select('Driving disc', motion.driverId, drivers.map(driver => [driver.id, driver.name]), value => editDisc(next => {
+        if (next.rotation.mode === 'coupled') next.rotation.driverId = value
+      })),
+      numeric('Ratio numerator', motion.numerator, value => editDisc(next => {
+        if (next.rotation.mode === 'coupled') next.rotation.numerator = value
+      })),
+      numeric('Ratio denominator', motion.denominator, value => editDisc(next => {
+        if (next.rotation.mode === 'coupled') next.rotation.denominator = value
+      })),
+      select('Coupling direction', motion.direction === 1 ? 'same' : 'opposite', [['same', 'Same'], ['opposite', 'Opposite']],
+        value => editDisc(next => { if (next.rotation.mode === 'coupled') next.rotation.direction = value === 'same' ? 1 : -1 })),
+      hint,
+    )
+  }
 
   const track = disc.tracks.find(item => item.id === selection.track) ?? disc.tracks[0]
   const tracks = group('Tracks',
@@ -94,7 +129,7 @@ export function properties(config: DocumentConfig, selection: Selection, edit: E
     }))
   }
   const panels = [layer, tracks]
-  if (!disc.rotating) {
+  if (motion.mode === 'stationary') {
     const targets = config.discs.filter(item => item.id !== disc.id)
     const window = disc.windows.find(item => item.id === selection.window) ?? disc.windows[0]
     const add = button('Add window', () => {

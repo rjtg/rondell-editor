@@ -1,3 +1,5 @@
+import { RotationSystem } from './rotation'
+
 export interface Segment {
   id: string
   sweepDeg: number
@@ -31,15 +33,18 @@ export interface InspectionWindow {
     | { kind: 'sector'; innerMm: number; outerMm: number; sweepDeg: number }
 }
 
+export type Rotation =
+  | { mode: 'stationary' }
+  | { mode: 'independent'; periodSteps: number; direction: 1 | -1; manualAngleDeg: number }
+  | { mode: 'coupled'; driverId: string; numerator: number; denominator: number; direction: 1 | -1 }
+
 export interface Disc {
   id: string
   name: string
   diameterMm: number
-  periodSteps: number
   initialAngleDeg: number
-  direction: 1 | -1
   visible: boolean
-  rotating: boolean
+  rotation: Rotation
   opacity: number
   color: string
   tracks: Track[]
@@ -66,7 +71,7 @@ export interface ReferenceNode { id: string; name: string; xMm: number; yMm: num
 export interface ReferenceLink { id: string; from: string; to: string }
 
 export interface DocumentConfig {
-  schemaVersion: 2
+  schemaVersion: 3
   canvasDiameterMm: number
   stepsPerCycle: number
   stepUnit: string
@@ -78,6 +83,8 @@ export interface DocumentConfig {
 }
 
 export const MAX_STEP = Number.MAX_SAFE_INTEGER
+export const MAX_MANUAL_ANGLE = 1_000_000_000
+export const MAX_RATIO_TERM = 1_000_000
 export const MAX_SEGMENTS = 360
 export const symbols = ['none', 'circle', 'square', 'triangle', 'diamond'] as const
 const palette = ['#d7e6ea', '#b9d1c5', '#f4d5a5', '#dacde6', '#eabfb0']
@@ -98,16 +105,20 @@ export function makeTrack(id: string, discRadius: number, count = 12): Track {
   }
 }
 
+export function independentRotation(periodSteps = 24, direction: 1 | -1 = 1): Extract<Rotation, { mode: 'independent' }> {
+  return { mode: 'independent', periodSteps, direction, manualAngleDeg: 0 }
+}
+
 export function makeDisc(id: string, name: string, diameterMm: number, rotating = true): Disc {
   return {
-    id, name, diameterMm, periodSteps: 24, initialAngleDeg: 0, direction: 1, visible: true,
-    rotating, opacity: 1, color: rotating ? '#dce4e6' : '#e1e4eb', tracks: [], windows: [],
+    id, name, diameterMm, initialAngleDeg: 0, visible: true,
+    rotation: rotating ? independentRotation() : { mode: 'stationary' }, opacity: 1, color: rotating ? '#dce4e6' : '#e1e4eb', tracks: [], windows: [],
   }
 }
 
 export function blankDocument(): DocumentConfig {
   return {
-    schemaVersion: 2, canvasDiameterMm: 400, stepsPerCycle: 24, stepUnit: 'step', currentStep: 0,
+    schemaVersion: 3, canvasDiameterMm: 400, stepsPerCycle: 24, stepUnit: 'step', currentStep: 0,
     discs: [], references: [], nodes: [], links: [],
   }
 }
@@ -117,8 +128,8 @@ export function defaultDocument(): DocumentConfig {
   const discA = makeDisc('disc-a', 'Disc A', 360)
   const discB = makeDisc('disc-b', 'Disc B', 290)
   const discC = makeDisc('disc-c', 'Disc C', 215)
-  discB.periodSteps = 22
-  discC.periodSteps = 26
+  discB.rotation = independentRotation(22)
+  discC.rotation = independentRotation(26)
   for (const disc of [discA, discB, discC]) {
     const track = makeTrack('track-1', disc.diameterMm / 2)
     track.name = 'Track 1'
@@ -236,25 +247,58 @@ function parseWindow(raw: Record<string, unknown>, size: number): InspectionWind
   }
 }
 
-function parseDisc(raw: Record<string, unknown>, size: number, legacy: boolean): Disc {
-  if (raw.direction !== 1 && raw.direction !== -1) throw new Error('Invalid rotation direction')
+function direction(value: unknown): 1 | -1 {
+  if (value !== 1 && value !== -1) throw new Error('Invalid rotation direction')
+  return value
+}
+
+function parseRotation(value: unknown): Rotation {
+  const raw = record(value, 'rotation')
+  switch (raw.mode) {
+    case 'stationary': return { mode: raw.mode }
+    case 'independent':
+      return {
+        mode: raw.mode, periodSteps: number(raw.periodSteps, 1, 100000, 'Period', true),
+        direction: direction(raw.direction),
+        manualAngleDeg: number(raw.manualAngleDeg, -MAX_MANUAL_ANGLE, MAX_MANUAL_ANGLE, 'Manual rotation'),
+      }
+    case 'coupled': {
+      const numerator = number(raw.numerator, -MAX_RATIO_TERM, MAX_RATIO_TERM, 'Ratio numerator', true)
+      if (numerator === 0) throw new Error('Ratio numerator must be nonzero')
+      return {
+        mode: raw.mode, driverId: id(raw.driverId), numerator,
+        denominator: number(raw.denominator, 1, MAX_RATIO_TERM, 'Ratio denominator', true),
+        direction: direction(raw.direction),
+      }
+    }
+    default: throw new Error('Unknown rotation mode')
+  }
+}
+
+function parseDisc(raw: Record<string, unknown>, size: number, version: 1 | 2 | 3): Disc {
   const diameterMm = number(raw.diameterMm, 10, size, 'Disc diameter')
-  const periodSteps = number(raw.periodSteps, 1, 100000, 'Period', true)
   const disc = {
     ...makeDisc(id(raw.id), string(raw.name, 1, 80, 'disc name'), diameterMm),
-    periodSteps, direction: raw.direction,
     initialAngleDeg: number(raw.initialAngleDeg, -36000, 36000, 'Initial angle'),
     visible: boolean(raw.visible, 'disc visibility'),
-  } satisfies Disc
-  if (legacy) {
+  }
+  let periodSteps = 0
+  if (version < 3) {
+    periodSteps = number(raw.periodSteps, 1, 100000, 'Period', true)
+    const legacyDirection = direction(raw.direction)
+    const rotating = version === 1 || boolean(raw.rotating, 'disc rotation mode')
+    disc.rotation = rotating ? independentRotation(periodSteps, legacyDirection) : { mode: 'stationary' }
+  } else {
+    disc.rotation = parseRotation(raw.rotation)
+  }
+  if (version === 1) {
     disc.tracks.push(makeTrack('track-1', diameterMm / 2, Math.min(periodSteps, MAX_SEGMENTS)))
     return disc
   }
-  const rotating = boolean(raw.rotating, 'disc rotation mode')
   return {
-    ...disc, rotating, opacity: number(raw.opacity, 0, 1, 'Disc opacity'), color: color(raw.color),
+    ...disc, opacity: number(raw.opacity, 0, 1, 'Disc opacity'), color: color(raw.color),
     tracks: list(raw.tracks, 0, 20, 'tracks', track => parseTrack(track, diameterMm / 2)),
-    windows: list(raw.windows, 0, rotating ? 0 : 30, 'windows', window => parseWindow(window, size)),
+    windows: list(raw.windows, 0, disc.rotation.mode === 'stationary' ? 30 : 0, 'windows', window => parseWindow(window, size)),
   }
 }
 
@@ -277,10 +321,11 @@ function parseImage(raw: Record<string, unknown>, size: number): ReferenceImage 
 
 export function validateDocument(raw: unknown): DocumentConfig {
   const data = record(raw, 'document')
-  const legacy = data.schemaVersion === 1
-  if (!legacy && data.schemaVersion !== 2) throw new Error('Unsupported schema version')
+  const version = data.schemaVersion
+  if (version !== 1 && version !== 2 && version !== 3) throw new Error('Unsupported schema version')
+  const legacy = version === 1
   const canvasDiameterMm = number(data.canvasDiameterMm, 20, 2000, 'Canvas diameter')
-  const discs = list(data.discs, legacy ? 1 : 0, 30, 'discs', disc => parseDisc(disc, canvasDiameterMm, legacy))
+  const discs = list(data.discs, legacy ? 1 : 0, 30, 'discs', disc => parseDisc(disc, canvasDiameterMm, version))
   if (legacy) discs.sort((left, right) => right.diameterMm - left.diameterMm)
   const ids = new Set(discs.map(disc => disc.id))
   for (const disc of discs) {
@@ -288,6 +333,7 @@ export function validateDocument(raw: unknown): DocumentConfig {
       throw new Error('Windows must target another layer in the document')
     }
   }
+  new RotationSystem(discs)
   const size = canvasDiameterMm
   const references = list(legacy ? [] : data.references, 0, 8, 'reference images', item => parseImage(item, size))
   const nodes = list(legacy ? [] : data.nodes, 0, 100, 'reference nodes', node => ({
@@ -301,7 +347,7 @@ export function validateDocument(raw: unknown): DocumentConfig {
     throw new Error('Links must connect two different reference nodes')
   }
   return {
-    schemaVersion: 2, canvasDiameterMm, discs, references, nodes, links,
+    schemaVersion: 3, canvasDiameterMm, discs, references, nodes, links,
     stepUnit: legacy ? 'step' : string(data.stepUnit, 1, 24, 'time unit'),
     stepsPerCycle: number(data.stepsPerCycle, 1, 100000, 'Steps per cycle', true),
     currentStep: number(data.currentStep, 0, MAX_STEP, 'Current step', true),

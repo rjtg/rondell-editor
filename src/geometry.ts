@@ -1,12 +1,10 @@
-import type { Disc } from './model'
-
 export function normalizeAngle(degrees: number): number {
   return ((degrees % 360) + 360) % 360
 }
 
-export function angleAtStep(disc: Disc, step: number): number {
-  const elapsed = disc.rotating ? step % disc.periodSteps : 0
-  return normalizeAngle(disc.initialAngleDeg + (360 * disc.direction * elapsed) / disc.periodSteps)
+/** Shortest signed change between two pointer bearings. */
+export function angleDelta(previous: number, current: number): number {
+  return normalizeAngle(current - previous + 180) - 180
 }
 
 /** Clockwise positive, zero at 12 o'clock. */

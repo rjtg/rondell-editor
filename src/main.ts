@@ -3,11 +3,11 @@ import { analysisPanel, visibleStates } from './analysis-ui'
 import { Canvas } from './canvas'
 import { exportDialog } from './export-ui'
 import { button, row } from './forms'
-import { angleAtStep } from './geometry'
 import { blankDocument, defaultDocument, makeDisc, MAX_STEP, newId, validateDocument, type Disc } from './model'
 import { properties, type Edit, type Selection } from './properties'
 import { readReference, referenceProperties } from './references'
-import { inspectWindows, prepareWindows, repetitionPeriod } from './simulation'
+import { formatFraction, RotationSystem } from './rotation'
+import { inspectWindows, prepareWindows } from './simulation'
 import { EditorState } from './state'
 
 const key = 'rondell-editor-autosave'
@@ -38,6 +38,7 @@ root.innerHTML = `
     <div class="toolbar canvas-bar">
       <button id="zoom-out" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="zoom-in" aria-label="Zoom in">+</button>
       <label class="toggle"><input id="snap" type="checkbox" checked> Snap</label>
+      <label class="angle-snap">Angle snap (°) <input id="angle-snap" type="number" min="0.001" max="360" step="any" value="5"></label>
       <span class="hint">Shift + drag to pan</span>
     </div>
     <div id="preview"></div>
@@ -125,8 +126,9 @@ function choose(layer: string, track?: string, segment?: string): void {
   refresh(true)
 }
 
-const canvas = new Canvas(get('preview'), edit, choose)
+const canvas = new Canvas(get('preview'), edit, choose, stop, renderPose)
 const analysis = analysisPanel(get('analysis'), () => store.document, download)
+let rotation = new RotationSystem(store.document.discs)
 let prepared = prepareWindows(store.document)
 let preparedRevision = documentRevision
 
@@ -138,10 +140,11 @@ function refresh(structural = false): void {
   if (isolate && !config.discs.some(disc => disc.id === isolate)) isolate = undefined
   if (preparedRevision !== documentRevision) {
     prepared = prepareWindows(config)
+    rotation = new RotationSystem(config.discs)
     preparedRevision = documentRevision
   }
-  get('period').textContent = config.discs.some(disc => disc.rotating)
-    ? `Combined rotation period · ${repetitionPeriod(config.discs).toLocaleString()} steps`
+  get('period').textContent = config.discs.some(disc => disc.rotation.mode !== 'stationary')
+    ? `Combined rotation period · ${rotation.repetitionPeriod().toLocaleString()} steps`
     : 'All layers are stationary.'
   if (structural) {
     renderLayers()
@@ -161,22 +164,41 @@ function refresh(structural = false): void {
 
 function renderTime(): void {
   const config = store.document
-  canvas.show(config, selection, isolate)
+  canvas.show(config, selection, rotation, isolate)
   const step = get<HTMLInputElement>('step')
   if (document.activeElement !== step || timer === undefined) step.value = String(config.currentStep)
+  renderPose(config, rotation)
+}
+
+function renderPose(config: typeof store.document, pose: RotationSystem): void {
+  const byId = new Map(config.discs.map(disc => [disc.id, disc]))
   const angles = config.discs.map(disc => {
     const node = document.createElement('span')
-    node.textContent = `${disc.name} · ${angleAtStep(disc, config.currentStep).toFixed(2)}°`
+    const motion = disc.rotation
+    const details = pose.details(disc.id)
+    const phase = pose.phase(disc.id, config.currentStep)
+    node.textContent = `${disc.name} · ${phase.toFixed(2)}°`
+    node.dataset.discAngle = disc.id
+    if (details.period) {
+      node.append(` · Period ${formatFraction(details.period)} steps`)
+      if (motion.mode === 'coupled') {
+        const driver = byId.get(motion.driverId)
+        const root = byId.get(details.rootId)
+        const direct = `${motion.numerator * motion.direction}/${motion.denominator}`
+        node.append(` · Driven by ${driver?.name} × ${direct}`)
+        if (driver !== root) node.append(` · ${formatFraction(details.ratio)} × ${root?.name}`)
+      }
+    }
     return node
   })
   const cycle = document.createElement('span')
   cycle.textContent = `Cycle ${Math.floor(config.currentStep / config.stepsPerCycle) + 1} · ${config.stepUnit} ${config.currentStep % config.stepsPerCycle}`
   get('positions').replaceChildren(cycle, ...angles)
-  get('window-states').replaceChildren(...visibleStates(inspectWindows(prepared, config.currentStep)))
+  get('window-states').replaceChildren(...visibleStates(inspectWindows(prepared, config.currentStep, pose)))
 }
 
 function updateLayerButton(node: HTMLButtonElement, disc: Disc): void {
-  node.title = `${disc.rotating ? 'Rotating disc' : 'Stationary layer'}${disc.visible ? '' : ' · Hidden'}`
+  node.title = `${disc.rotation.mode === 'stationary' ? 'Stationary layer' : disc.rotation.mode === 'coupled' ? 'Coupled disc' : 'Independent disc'}${disc.visible ? '' : ' · Hidden'}`
   const swatch = document.createElement('span')
   swatch.className = 'swatch'
   swatch.style.backgroundColor = disc.color
@@ -306,6 +328,11 @@ get('zoom-out').onclick = () => canvas.zoom(1 / 1.25)
 get('zoom-in').onclick = () => canvas.zoom(1.25)
 get('fit').onclick = () => canvas.reset()
 get<HTMLInputElement>('snap').onchange = event => { canvas.snap = (event.target as HTMLInputElement).checked }
+get<HTMLInputElement>('angle-snap').onchange = event => {
+  const input = event.target as HTMLInputElement
+  if (input.validity.valid && input.value !== '') canvas.angleSnapDeg = input.valueAsNumber
+  else input.value = String(canvas.angleSnapDeg)
+}
 get('new').onclick = () => replace(blankDocument())
 get('example').onclick = () => replace(defaultDocument())
 get('previous').onclick = () => jog(-1)

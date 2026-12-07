@@ -37,7 +37,7 @@ h2 { font-size: 1rem; margin-bottom: 0.7rem; }
 .hint { color: #526371; font-size: 0.88rem; }
 #positions { display: flex; flex-wrap: wrap; gap: 0.35rem 1.3rem; font-variant-numeric: tabular-nums; }
 #preview {
-  flex: 1;
+  flex: 0 0 auto;
   min-height: 320px;
   height: min(68dvh, 68vw);
   max-height: 82dvh;
@@ -95,3 +95,5 @@ dialog label:not(.toggle) { display: grid; gap: 0.2rem; }
   .layers, .stage, .inspector { overflow: auto; }
 }
 .analysis .row label { max-width: 100%; }
+.angle-snap input { width: 5rem; }
+#positions span { overflow-wrap: anywhere; }
