@@ -1,4 +1,5 @@
-import { fieldLayout, stackElevation, trackBands, trackSegments, windowPose } from './assembly'
+import { fieldLayout, letteringArc } from './arc-label'
+import { stackElevation, trackBands, trackSegments, windowPose } from './assembly'
 import { annularPath, polarPoint } from './geometry'
 import type { Disc, DocumentConfig, InspectionWindow, Pattern, Segment, Track } from './model'
 import { horizontalSection, sector, subtract, windowRegion } from './regions'
@@ -39,28 +40,32 @@ function appendSymbol(group: SVGElement, symbol: Segment['symbol'], size: number
   }
 }
 
-function drawTrack(track: Track, pattern: Pattern): SVGGElement {
+function drawTrack(track: Track, pattern: Pattern, initialAngle: number, ids: string, defs: SVGDefsElement): SVGGElement {
   const group = element('g', { 'data-track': track.id })
   const { inner, outer } = trackBands(track)
-  for (const { segment, start, sweep } of trackSegments(track, pattern)) {
+  for (const [index, { segment, start, sweep }] of trackSegments(track, pattern).entries()) {
     const path = annularPath(inner, outer, start, sweep)
     const cell = element('g', { 'data-segment': segment.id })
     cell.append(element('path', { d: path, fill: segment.color }))
-    const center = polarPoint(0, 0, track.radiusMm, start + sweep / 2)
-    const content = element('g', {
-      transform: `translate(${center.x} ${center.y}) rotate(${start + sweep / 2})`, 'pointer-events': 'none',
-    })
-    for (const mark of fieldLayout(track, segment, sweep)) {
-      const glyph = element('g', { transform: `translate(${mark.symbolX} ${mark.y})` })
-      appendSymbol(glyph, mark.field.symbol, mark.line)
-      if (mark.field.symbol !== 'none') content.append(glyph)
+    const content = element('g', { 'pointer-events': 'none' })
+    for (const [fieldIndex, mark] of fieldLayout(track, segment, start, sweep, initialAngle).entries()) {
+      if (mark.field.symbol !== 'none') {
+        const point = polarPoint(0, 0, mark.radius, mark.symbolAngle)
+        const glyph = element('g', { transform: `translate(${point.x} ${point.y}) rotate(${mark.symbolAngle + (mark.direction < 0 ? 180 : 0)})` })
+        appendSymbol(glyph, mark.field.symbol, mark.line)
+        content.append(glyph)
+      }
       if (!mark.text) continue
+      const id = `rondell-label-${ids}-${index}-${fieldIndex}`
+      defs.append(element('path', { id, d: letteringArc(mark.radius, start, sweep, mark.direction), 'data-radius-mm': mark.radius }))
       const text = element('text', {
-        x: mark.textX, y: mark.y, fill: track.stroke, 'font-size': mark.fontSize,
-        textLength: mark.textWidth, lengthAdjust: 'spacingAndGlyphs', 'font-family': 'sans-serif',
-        'text-anchor': 'middle', 'dominant-baseline': 'central',
+        fill: track.stroke, 'font-size': mark.fontSize,
+        'font-family': 'sans-serif', 'text-anchor': 'middle', 'dominant-baseline': 'central',
       })
-      text.textContent = mark.text
+      const curved = element('textPath', { href: `#${id}`, startOffset: mark.textOffset,
+        textLength: mark.textWidth, lengthAdjust: 'spacingAndGlyphs' })
+      curved.textContent = mark.text
+      text.append(curved)
       content.append(text)
     }
     cell.append(content)
@@ -89,12 +94,12 @@ function drawDisc(
     layer.setAttribute('mask', `url(#${maskId})`)
   }
   if (!printComponent && disc.substrate === 'opaque' && view !== 'construction') {
-    layer.append(element('circle', { r: radius, fill: disc.color, 'data-role': 'substrate' }))
+    layer.append(element('circle', { r: radius, fill: disc.color, opacity: disc.substrateOpacity, 'data-role': 'substrate' }))
   }
   const artwork = element('g', { transform: `rotate(${phase})`, opacity: disc.inkOpacity, 'data-role': 'ink' })
-  for (const track of disc.tracks) {
+  for (const [trackIndex, track] of disc.tracks.entries()) {
     const pattern = patterns.get(track.patternId)
-    if (pattern) artwork.append(drawTrack(track, pattern))
+    if (pattern) artwork.append(drawTrack(track, pattern, disc.initialAngleDeg, `${index}-${trackIndex}`, defs))
   }
   layer.append(artwork)
   const labels = element('g', { opacity: disc.inkOpacity, 'pointer-events': 'none' })

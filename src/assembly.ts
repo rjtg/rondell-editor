@@ -84,7 +84,7 @@ export function stackWarnings(discs: Disc[]): string[] {
       if (!below.visible || below.opacity === 0 || below.inkOpacity === 0) continue
       for (const track of below.tracks) {
         const { inner, outer } = trackBands(track)
-        if (top.substrate === 'opaque' && inner < top.diameterMm / 2) {
+        if (top.substrate === 'opaque' && top.substrateOpacity === 1 && inner < top.diameterMm / 2) {
           warnings.push(`${top.name}: opaque substrate covers ${below.name} / ${track.name} where the sheet is uncut.`)
         } else if (top.inkOpacity > 0 && top.tracks.some(band => {
           const extent = trackBands(band)
@@ -96,23 +96,4 @@ export function stackWarnings(discs: Disc[]): string[] {
     }
   })
   return warnings
-}
-
-export function fieldLayout(track: Track, segment: Segment, sweep: number) {
-  const fields = displayFields(segment)
-  const available = Math.min(track.widthMm, track.radiusMm * Math.PI * Math.min(sweep, 180) / 180)
-  const line = Math.min(7, available * 0.8 / Math.max(1, fields.length))
-  return fields.map((field, index) => {
-    const text = fieldText(field)
-    const hasSymbol = field.symbol !== 'none'
-    const y = (index - (fields.length - 1) / 2) * line
-    const fontSize = Math.min(line * 0.75, available * 0.65 / Math.max(1, text.length * 0.65))
-    const textWidth = Math.max(0.01, fontSize * text.length * 0.65)
-    const symbolX = text ? -available * 0.36 : 0
-    const textX = hasSymbol ? available * 0.09 : 0
-    const boxes = []
-    if (text) boxes.push({ x: textX, y, width: textWidth, height: fontSize * 1.15 })
-    if (hasSymbol) boxes.push({ x: symbolX, y, width: line, height: line })
-    return { field, text, y, line, fontSize, textWidth, textX, symbolX, boxes, legible: (!text || fontSize >= 1.2) && (!hasSymbol || line >= 1.2) }
-  })
 }

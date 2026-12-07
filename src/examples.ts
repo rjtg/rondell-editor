@@ -1,3 +1,4 @@
+import { radialLayout } from './radial-layout'
 import { polarPoint } from './geometry'
 import { blankDocument, independentRotation, makeDisc, makePattern, makeTrack, type Disc, type DocumentConfig, type WindowGroup } from './model'
 
@@ -160,6 +161,20 @@ function placement() {
   return config
 }
 
+function trackWorkshop() {
+  const config = assemblyDocument()
+  const sequence = pattern(config, 'a', [1, 1, 2, 4, 4, 2])
+  sequence.segments[0].text = 'Sector A'
+  sequence.segments[3].text = 'Sector D'
+  const disc = sheet(config, 'disc-a', 'Disc A')
+  for (const [index, band] of radialLayout(4, 20, 100, 0, disc.diameterMm / 2).entries()) {
+    const instance = track(disc, String.fromCharCode(97 + index), band.radiusMm, sequence.id, band.widthMm)
+    instance.startDeg = [-30, -10, 0, 10][index]
+    instance.labelOrientation = 'upright'
+  }
+  return config
+}
+
 export const examples = [
   { id: 'interleaved', label: '1. Interleaved sheets', make: interleaved },
   { id: 'composite', label: '2. Composite display', make: composite },
@@ -167,4 +182,5 @@ export const examples = [
   { id: 'coupled', label: '4. Coupled motion', make: coupled },
   { id: 'indexed', label: '5. Indexed sheets', make: indexed },
   { id: 'placement', label: '6. Placement comparison', make: placement },
+  { id: 'tracks', label: '7. Track layout and editing', make: trackWorkshop },
 ] as const

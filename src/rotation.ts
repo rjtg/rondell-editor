@@ -164,3 +164,24 @@ export function indexedState(disc: Disc, step: number) {
   const actual = modulo(expected + modulo(motion.indexOffset))
   return { expected, actual, mismatch: actual !== expected, atStop: Number.isInteger(motion.indexOffset) }
 }
+
+/** Unitless transmission magnitude. The caller retains the existing direction. */
+export function ratioForPeriod(driver: Fraction, target: string, limit: number): Fraction {
+  const text = target.trim()
+  const pieces = text.match(/^(\d+)\s*\/\s*(\d+)$/)
+  let period: Fraction
+  if (pieces && pieces[1].length <= 30 && pieces[2].length <= 30 && BigInt(pieces[2]) > 0n) {
+    period = fraction(BigInt(pieces[1]), BigInt(pieces[2]))
+  } else if (/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) && text.length <= 60) {
+    const [whole, digits = ''] = text.split('.')
+    period = fraction(BigInt(whole + digits), 10n ** BigInt(digits.length))
+  } else {
+    throw new Error('Enter a positive period as a decimal or fraction, for example 12.5 or 25/2.')
+  }
+  if (period.numerator <= 0n) throw new Error('The effective period must be positive.')
+  const ratio = multiply(driver, fraction(period.denominator, period.numerator))
+  if (ratio.numerator > BigInt(limit) || ratio.denominator > BigInt(limit)) {
+    throw new Error(`The exact ratio cannot be stored with terms limited to ${limit}. Choose a simpler period.`)
+  }
+  return ratio
+}

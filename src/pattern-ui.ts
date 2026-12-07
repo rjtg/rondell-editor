@@ -1,12 +1,54 @@
 import { button, field, group, numeric, row, select, toggle } from './forms'
 import { makePattern, makeSegment, makeTrack, MAX_SEGMENTS, newId, symbols, type Disc, type DocumentConfig, type Pattern, type Segment, type Track } from './model'
+import { segmentBand } from './segment-band'
+import { segmentValue } from './segment-sequence'
+import { radialLayoutControls } from './radial-layout-ui'
 import type { Edit, Selection } from './properties'
 
-function patternEditor(pattern: Pattern, selection: Selection, edit: Edit, refresh: () => void): HTMLElement[] {
-  return patternFields(pattern, selection, (apply, structural) => edit(next => {
-    const draft = next.patterns.find(item => item.id === pattern.id)
-    if (draft) apply(draft)
-  }, structural), refresh)
+type PatternEdit = (change: (draft: Pattern) => void, structural?: boolean, colors?: string[]) => void
+
+function patternEditor(config: DocumentConfig, original: Pattern, selection: Selection, edit: Edit): HTMLElement[] {
+  const pattern = structuredClone(original)
+  const detail = document.createElement('div')
+  const active = () => pattern.segments.find(segment => segment.id === selection.segment)?.id ?? pattern.segments[0].id
+  const change: PatternEdit = (apply, structural, colors = []) => {
+    let applied = false
+    edit(next => {
+      const draft = next.patterns.find(item => item.id === pattern.id)!
+      apply(draft)
+      applied = true
+      if (colors.length) next.recentColors = [...new Set([...colors, ...next.recentColors])].slice(0, 16)
+    }, structural)
+    if (!structural && applied) {
+      apply(pattern)
+      band.sync(pattern.segments, active(), colors)
+    }
+  }
+  const activate = (id: string) => {
+    if (selection.segment === id) return
+    selection.segment = id
+    band.sync(pattern.segments, active())
+    renderDetail()
+  }
+  const band = segmentBand(pattern.segments, active(),
+    [...config.recentColors, ...config.patterns.flatMap(item => item.segments.map(segment => segment.color))],
+    activate, updates => {
+      change(next => {
+        for (const { id, ...properties } of updates) Object.assign(next.segments.find(request => request.id === id)!, properties)
+      }, false, updates.flatMap(update => update.color ? [update.color] : []))
+      renderDetail()
+    },
+  )
+  function renderDetail(): void {
+    detail.replaceChildren(...patternFields(pattern, selection, change, activate))
+  }
+  renderDetail()
+  const instances = config.discs.flatMap(disc => disc.tracks.filter(track => track.patternId === pattern.id)
+    .map(track => `${disc.name} / ${track.name}`))
+  const sharing = document.createElement('p')
+  sharing.className = 'hint'
+  sharing.textContent = instances.length ? `Edits affect ${instances.join(', ')}.` : 'This pattern is available in the library.'
+  return [sharing, band.panel, detail]
 }
 
 export function patternLibrary(config: DocumentConfig, selection: Selection, edit: Edit, refresh: () => void): HTMLElement {
@@ -28,7 +70,7 @@ export function patternLibrary(config: DocumentConfig, selection: Selection, edi
     next.patterns = next.patterns.filter(item => item.id !== pattern.id)
   }, true))
   remove.disabled = config.discs.some(disc => disc.tracks.some(track => track.patternId === pattern.id))
-  panel.append(...patternEditor(pattern, selection, edit, refresh), remove)
+  panel.append(...patternEditor(config, pattern, selection, edit), remove)
   return panel
 }
 
@@ -72,6 +114,7 @@ export function trackControls(config: DocumentConfig, disc: Disc, selection: Sel
       if (config.patterns.length) addTrack(config.patterns.find(item => item.id === selection.pattern)?.id ?? config.patterns[0].id)
       else addTrack()
     })),
+    radialLayoutControls(config, disc, selection, edit),
   )
   if (!track) return panel
   const pattern = config.patterns.find(item => item.id === track.patternId)!
@@ -100,6 +143,8 @@ export function trackControls(config: DocumentConfig, disc: Disc, selection: Sel
     numeric('Track radius (mm)', track.radiusMm, value => change(next => { next.radiusMm = value })),
     numeric('Track width (mm)', track.widthMm, value => change(next => { next.widthMm = value })),
     numeric('Track start (°)', track.startDeg, value => change(next => { next.startDeg = value })),
+    select('Curved label orientation', track.labelOrientation, [['follow', 'Follow track'], ['upright', 'Upright at initial angle']],
+      value => change(next => { next.labelOrientation = value })),
     field('Track lettering', track.stroke, value => change(next => { next.stroke = value }), 'color'),
     select('Shared pattern', pattern.id, config.patterns.map(item => [item.id, item.name] as const), value => {
       selection.segment = undefined
@@ -123,20 +168,19 @@ export function trackControls(config: DocumentConfig, disc: Disc, selection: Sel
         }
       }, true)
     }),
-    group('Shared pattern segments', ...patternEditor(pattern, selection, edit, refresh)),
+    group('Shared pattern segments', ...patternEditor(config, pattern, selection, edit)),
   )
   return panel
 }
 
 function patternFields(
-  pattern: Pattern, selection: Selection, change: (edit: (draft: Pattern) => void, structural?: boolean) => void,
-  refresh: () => void,
+  pattern: Pattern, selection: Selection, change: PatternEdit, activate: (id: string) => void,
 ): HTMLElement[] {
   const segment = pattern.segments.find(item => item.id === selection.segment) ?? pattern.segments[0]
-  const editSegment = (edit: (next: Segment) => void) => change(pattern => {
+  const editSegment = (edit: (next: Segment) => void, colors?: string[]) => change(pattern => {
     const item = pattern.segments.find(candidate => candidate.id === segment.id)
     if (item) edit(item)
-  })
+  }, false, colors)
   const resize = (count: number) => change(next => {
     if (!Number.isInteger(count) || count < 1 || count > MAX_SEGMENTS) throw new Error(`Choose 1–${MAX_SEGMENTS} segments`)
     next.segments = next.segments.slice(0, count)
@@ -159,13 +203,10 @@ function patternFields(
       next.uniform = value
     }, true)),
     numeric('Segment count', pattern.segments.length, resize),
-    select('Segment', segment.id, pattern.segments.map((item, index) => [item.id, `Segment ${index + 1}`]), id => {
-      selection.segment = id
-      refresh()
-    }),
+    select('Segment', segment.id, pattern.segments.map((item, index) => [item.id, `Segment ${index + 1}`]), activate),
     field('Segment text', segment.text, value => editSegment(next => { next.text = value })),
-    field('Segment value', segment.value ?? '', value => editSegment(next => { next.value = value === '' ? null : Number(value) }), 'number'),
-    field('Segment color', segment.color, value => editSegment(next => { next.color = value }), 'color'),
+    field('Segment value', segment.value ?? '', value => editSegment(next => { next.value = segmentValue(value) }), 'text'),
+    field('Segment color', segment.color, value => editSegment(next => { next.color = value }, [value]), 'color'),
     select('Segment symbol', segment.symbol, symbols.map(symbol => [symbol, symbol]), value => editSegment(next => { next.symbol = value })),
   ]
   if (!pattern.uniform) fields.push(numeric('Segment sweep (°)', segment.sweepDeg, value => editSegment(next => { next.sweepDeg = value })))

@@ -33,7 +33,7 @@ describe('schema evolution and shape validation', () => {
       ],
     }
     const result = validateDocument(legacy)
-    expect(result.schemaVersion).toBe(4)
+    expect(result.schemaVersion).toBe(5)
     expect(result.discs.map(disc => disc.id)).toEqual(['a', 'b'])
     expect(result.discs[0].rotation).toEqual(independentRotation(100000))
     expect(result.patterns[1].segments).toHaveLength(360)
@@ -76,7 +76,7 @@ it('migrates schema v2 without moving its rotating or stationary artwork', () =>
     }],
   }
   const saved = validateDocument({ ...current, schemaVersion: 2, discs: [legacyDisc, cover], currentStep: 17 })
-  expect(saved.schemaVersion).toBe(4)
+  expect(saved.schemaVersion).toBe(5)
   expect(saved.discs[0].rotation).toEqual(independentRotation(14, -1))
   expect(saved.discs[1].rotation).toEqual({ mode: 'stationary' })
   expect(JSON.parse(JSON.stringify(saved.discs[1].windows))).toEqual(cover.windows)

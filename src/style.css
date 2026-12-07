@@ -101,3 +101,17 @@ dialog label:not(.toggle) { display: grid; gap: 0.2rem; }
 #assembly-checks, #cross-section { margin: 0.4rem 0.75rem; }
 #cross-section svg { width: 100%; max-height: 180px; }
 #positions span { max-width: 100%; }
+
+.layout-preview svg { display: block; width: min(100%, 138px); margin: 0.4rem auto; }
+
+[hidden] { display: none !important; }
+.segment-band { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(4rem, 1fr); gap: 0.3rem; overflow-x: auto; padding: 3px; }
+.segment-cell { border: 1px solid var(--line); border-radius: 4px; padding: 0.2rem; }
+.segment-cell.selected { background: #d3ebf2; }
+.segment-cell.active { border-color: var(--accent); }
+fieldset .segment-index { display: flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+.segment-cell input { text-align: center; }
+fieldset .segment-cell input[type="color"] { height: 1.65rem; }
+.palette { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.palette-swatch { font-size: 0; width: 1.65rem; height: 1.65rem; padding: 0; }
+fieldset textarea { box-sizing: border-box; width: 100%; resize: vertical; font: inherit; }

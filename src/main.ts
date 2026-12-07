@@ -1,7 +1,8 @@
 import './style.css'
 import { applyPlacement } from './placement'
 import { examples } from './examples'
-import { stackWarnings } from './assembly'
+import { compressedLabels } from './arc-label'
+import { stackWarnings, trackSegments } from './assembly'
 import { crossSection, type AssemblyView } from './render'
 import { analysisPanel, visibleStates } from './analysis-ui'
 import { Canvas } from './canvas'
@@ -156,7 +157,12 @@ function refresh(structural = false): void {
   if (preparedRevision !== documentRevision) {
     prepared = prepareWindows(config)
     rotation = new RotationSystem(config.discs)
-    const warnings = stackWarnings(config.discs).map(message => {
+    const patterns = new Map(config.patterns.map(pattern => [pattern.id, pattern]))
+    const labelWarnings = config.discs.flatMap(disc => disc.tracks.flatMap(track => {
+      const compressed = compressedLabels(track, trackSegments(track, patterns.get(track.patternId)!), disc.initialAngleDeg)
+      return compressed ? [`${disc.name} / ${track.name}: ${compressed} undersized labels or symbols. Shorten labels or enlarge the track or its sectors.`] : []
+    }))
+    const warnings = [...stackWarnings(config.discs), ...labelWarnings].map(message => {
       const item = document.createElement('li')
       item.textContent = message
       return item

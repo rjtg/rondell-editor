@@ -15,12 +15,12 @@ npm ci
 npm run dev
 ```
 
-Open the URL Vite prints. Choose **New** for a blank canvas or pick one of six **Built-in examples** to explore interleaved sheets, composite displays, repeated values, coupling, manual indexing, and placement search.
+Open the URL Vite prints. Choose **New** for a blank canvas or pick a **Built-in example** to explore interleaved sheets, composite displays, repeated values, coupling, manual indexing, placement search, or track layout and editing.
 
 ## Design and simulate
 
 1. Set the canvas diameter, steps per cycle, and time unit in **Document settings**. Use **Pattern library** to create and name reusable segment patterns.
-2. Add discs and stationary covers. Select **Opaque** or **Transparent** substrate, then set artwork opacity, thickness, and the gap below each sheet. The layer list runs front to back. Use **Raise**, **Lower**, and **Isolate** to arrange or inspect sheets.
+2. Add discs and stationary covers. Select **Opaque** or **Transparent** substrate, then set substrate and artwork opacity independently, along with thickness, and the gap below each sheet. The layer list runs front to back. Use **Raise**, **Lower**, and **Isolate** to arrange or inspect sheets.
 3. Add tracks and set their radius, width, and phase. Assign an existing **Shared pattern**, or make a separate copy for one track. **Duplicate track** keeps the pattern linked and looks for an open radius. Edit sector sweeps and add labeled fields and symbols to a segment.
 4. Add a **Display group** on a stationary cover and add apertures inside it. Set **Target layer** and **Target track** for diagnostics. **Fit aperture to target track** centers and sizes the selected aperture. The assembled view still follows the physical stack.
 5. Pan with Shift + drag and zoom with the toolbar or wheel. Use canvas handles or numerical fields for placement. **Snap** uses 1 mm distances and the selected angular increment. Grouped apertures and display centers snap to the radial grid. **Construction** outlines the parts, and **Exploded** spreads the layers beside a cross-section with exaggerated heights.
@@ -29,15 +29,23 @@ Open the URL Vite prints. Choose **New** for a blank canvas or pick one of six *
 
 Import optional SVG, PNG, JPEG, or WebP underlays from **Document settings**. Reference nodes and links provide separate layout annotations.
 
+## Lay out and edit tracks
+
+Open **Automatic radial layout** in a disc's **Tracks** panel. Set the usable inner and outer radii and an optional gap. Preview the equal-width bands and their exact centers before applying. Add tracks in a free annulus or redistribute the existing tracks in radial order. One undo restores the old geometry.
+
+The **Segment sequence** band runs in angular order from the track's start angle. Tab and Shift+Tab move through values, and the left and right arrows move between cells. Select nonconsecutive segments with the checkboxes, or Shift-click for a range. Paste a CSV, whitespace-separated line, or spreadsheet row into the band. Use `_` or an empty comma/tab-delimited cell for a blank value. A paste needs the same count as the entire band or the selected group. **Replace values** and **Replace colors** apply the row to every cell, and colors use six-digit hex notation. Palette swatches apply the stored color to the selection, with a single undo for the operation.
+
+Curved text follows each sector's annular centerline. **Upright at initial angle** reverses arcs on the lower half of the design so the printed text is readable in that reference pose. Labels remain fixed to the artwork as the disc turns. Review undersized marks under **Assembly checks**.
+
 ## Couple discs
 
-Select a disc and choose **Coupled rotation** in **Motion**. Choose its **Driving disc**, enter the signed ratio numerator and positive denominator, and set **Coupling direction**. A ratio of 2/3 gives the follower 240° of displacement for each 360° the driver moves. A negative numerator reverses motion, and **Opposite** reverses it again. The **Initial angular offset** sets the follower orientation when driver displacement is zero.
+Select a disc and choose **Coupled rotation** in **Motion**. Choose its **Driving disc**, enter the signed ratio numerator and positive denominator, and set **Coupling direction**. A ratio of 2/3 gives the follower 240° of displacement for each 360° the driver moves. A negative numerator reverses motion, and **Opposite** reverses it again. Enter an **Effective period (steps)** as a decimal or fraction to compute an exact ratio while preserving the chosen direction. The **Initial angular offset** sets the follower orientation when driver displacement is zero.
 
 Drag the rotation handle to turn a disc continuously through multiple revolutions. Dragging a coupled disc also turns its independent driver and any connected followers. Set **Manual rotation** on an independent driver to enter its accumulated offset precisely. That offset applies at every timeline step, so stepping, playing, and analyzing use the same pose. The position readout shows each revolution period and the effective ratio to the independent driver for a chain.
 
 ## Save and export
 
-Use **Save JSON** and **Open JSON** for complete documents. The editor migrates v1 through v3 files to schema v4. Enable **Autosave** to keep one document in the current browser profile. Download JSON for a portable copy.
+Use **Save JSON** and **Open JSON** for complete documents. The editor migrates v1 through v4 files to schema v5. Enable **Autosave** to keep one document in the current browser profile. Download JSON for a portable copy.
 
 Use **Export SVG** for the selected component or the visible composition. SVG page units and viewBox coordinates map 1:1 to millimeters. Separate groups hold artwork, cutting outlines, alignment marks, and optional references. A component exports its initial artwork orientation on a clear page. Enable cutting outlines for the substrate and aperture contours. Bleed expands the page margin. The composition uses the current step and any manual rotation. PNG, JPEG, and WebP references remain embedded raster images when included in an SVG.
 
@@ -55,4 +63,4 @@ npm run test:e2e
 
 See [requirements and limits](docs/requirements.md) and [technical architecture](docs/architecture.md).
 
-See the [Issue #2 implementation and verification report](docs/issue-2-verification.md) for example walkthroughs and model limits.
+See the [backlog implementation report](docs/backlog-verification.md) and [physical assembly report](docs/issue-2-verification.md) for acceptance coverage, example walkthroughs, and model limits.

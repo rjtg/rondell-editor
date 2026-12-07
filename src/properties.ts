@@ -1,9 +1,9 @@
 import { button, field, group, numeric, row, select, toggle } from './forms'
-import { independentRotation } from './model'
+import { independentRotation, MAX_RATIO_TERM } from './model'
 import type { Disc, DocumentConfig, Rotation } from './model'
 import { patternLibrary, trackControls } from './pattern-ui'
 import { windowControls } from './window-ui'
-import { driverCandidates } from './rotation'
+import { driverCandidates, formatFraction, ratioForPeriod, RotationSystem } from './rotation'
 
 export type Edit = (change: (draft: DocumentConfig) => void, structural?: boolean) => void
 
@@ -49,6 +49,7 @@ export function properties(config: DocumentConfig, selection: Selection, edit: E
       value => editDisc(next => { next.initialAngleDeg = value })),
     select('Substrate', disc.substrate, [['opaque', 'Opaque'], ['transparent', 'Transparent']],
       value => editDisc(next => { next.substrate = value })),
+    numeric('Substrate opacity (0–1)', disc.substrateOpacity, value => editDisc(next => { next.substrateOpacity = value })),
     numeric('Artwork opacity (0–1)', disc.inkOpacity, value => editDisc(next => { next.inkOpacity = value })),
     numeric('Thickness (mm)', disc.thicknessMm, value => editDisc(next => { next.thicknessMm = value })),
     numeric('Spacing below (mm)', disc.spacingMm, value => editDisc(next => { next.spacingMm = value })),
@@ -84,19 +85,28 @@ export function properties(config: DocumentConfig, selection: Selection, edit: E
     )
   }
   if (motion.mode === 'coupled') {
+    const rotation = new RotationSystem(config.discs)
+    const driverPeriod = rotation.details(motion.driverId).period!
+    const effective = rotation.details(disc.id).period!
     const hint = document.createElement('p')
     hint.className = 'hint'
     hint.textContent = 'Transmission ratio = follower displacement ÷ driver displacement. A negative numerator reverses direction, and Opposite reverses it again.'
     layer.append(
       select('Driving disc', motion.driverId, drivers.map(driver => [driver.id, driver.name]), value => editDisc(next => {
         if (next.rotation.mode === 'coupled') next.rotation.driverId = value
-      })),
+      }, true)),
       numeric('Ratio numerator', motion.numerator, value => editDisc(next => {
         if (next.rotation.mode === 'coupled') next.rotation.numerator = value
-      })),
+      }, true)),
       numeric('Ratio denominator', motion.denominator, value => editDisc(next => {
         if (next.rotation.mode === 'coupled') next.rotation.denominator = value
-      })),
+      }, true)),
+      field('Effective period (steps)', formatFraction(effective), value => editDisc(next => {
+        if (next.rotation.mode !== 'coupled') return
+        const ratio = ratioForPeriod(driverPeriod, value, MAX_RATIO_TERM)
+        next.rotation.numerator = Math.sign(next.rotation.numerator) * Number(ratio.numerator)
+        next.rotation.denominator = Number(ratio.denominator)
+      }, true)),
       select('Coupling direction', motion.direction === 1 ? 'same' : 'opposite', [['same', 'Same'], ['opposite', 'Opposite']],
         value => editDisc(next => { if (next.rotation.mode === 'coupled') next.rotation.direction = value === 'same' ? 1 : -1 })),
       hint,

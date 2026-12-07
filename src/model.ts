@@ -25,6 +25,7 @@ export interface Track {
   startDeg: number
   stroke: string
   patternId: string
+  labelOrientation: 'follow' | 'upright'
 }
 
 export interface Pattern {
@@ -75,6 +76,7 @@ export interface Disc {
   opacity: number
   color: string
   substrate: 'opaque' | 'transparent'
+  substrateOpacity: number
   inkOpacity: number
   thicknessMm: number
   spacingMm: number
@@ -103,13 +105,14 @@ export interface ReferenceNode { id: string; name: string; xMm: number; yMm: num
 export interface ReferenceLink { id: string; from: string; to: string }
 
 export interface DocumentConfig {
-  schemaVersion: 4
+  schemaVersion: 5
   canvasDiameterMm: number
   stepsPerCycle: number
   stepUnit: string
   currentStep: number
   discs: Disc[]
   patterns: Pattern[]
+  recentColors: string[]
   references: ReferenceImage[]
   nodes: ReferenceNode[]
   links: ReferenceLink[]
@@ -133,7 +136,7 @@ export function makeSegment(id: string, index = 0): Segment {
 export function makeTrack(id: string, discRadius: number, patternId: string): Track {
   return {
     id, name: 'Track', radiusMm: discRadius * 0.81, widthMm: discRadius * 0.28,
-    startDeg: 0, stroke: '#273542', patternId,
+    startDeg: 0, stroke: '#273542', patternId, labelOrientation: 'follow',
   }
 }
 
@@ -152,14 +155,14 @@ export function makeDisc(id: string, name: string, diameterMm: number, rotating 
   return {
     id, name, diameterMm, initialAngleDeg: 0, visible: true,
     rotation: rotating ? independentRotation() : { mode: 'stationary' }, opacity: 1, color: rotating ? '#dce4e6' : '#e1e4eb', tracks: [], windows: [], groups: [],
-    substrate: 'opaque', inkOpacity: 1, thicknessMm: 0.5, spacingMm: 0,
+    substrate: 'opaque', substrateOpacity: 1, inkOpacity: 1, thicknessMm: 0.5, spacingMm: 0,
   }
 }
 
 export function blankDocument(): DocumentConfig {
   return {
-    schemaVersion: 4, canvasDiameterMm: 400, stepsPerCycle: 24, stepUnit: 'step', currentStep: 0,
-    discs: [], patterns: [], references: [], nodes: [], links: [],
+    schemaVersion: 5, canvasDiameterMm: 400, stepsPerCycle: 24, stepUnit: 'step', currentStep: 0,
+    discs: [], patterns: [], recentColors: [], references: [], nodes: [], links: [],
   }
 }
 
@@ -260,8 +263,10 @@ function parsePattern(raw: Record<string, unknown>, patternId = id(raw.id)): Pat
 function parseTrack(raw: Record<string, unknown>, discRadius: number, patternId: string): Track {
   const radiusMm = number(raw.radiusMm, 0.01, discRadius - 0.005, 'Track radius')
   const widthMm = number(raw.widthMm, 0.01, 2 * Math.min(radiusMm, discRadius - radiusMm) + 1e-9, 'Track width')
+  const labelOrientation = raw.labelOrientation ?? 'follow'
+  if (labelOrientation !== 'follow' && labelOrientation !== 'upright') throw new Error('Invalid label orientation')
   return {
-    id: id(raw.id), name: string(raw.name, 1, 80, 'track name'), radiusMm, widthMm,
+    id: id(raw.id), name: string(raw.name, 1, 80, 'track name'), radiusMm, widthMm, labelOrientation,
     startDeg: number(raw.startDeg, -36000, 36000, 'Track start angle'), stroke: color(raw.stroke), patternId,
   }
 }
@@ -332,7 +337,7 @@ function parseRotation(value: unknown): Rotation {
   }
 }
 
-function parseDisc(raw: Record<string, unknown>, size: number, version: 1 | 2 | 3 | 4, patterns: Pattern[]): Disc {
+function parseDisc(raw: Record<string, unknown>, size: number, version: 1 | 2 | 3 | 4 | 5, patterns: Pattern[]): Disc {
   const diameterMm = number(raw.diameterMm, 10, size, 'Disc diameter')
   const disc = {
     ...makeDisc(id(raw.id), string(raw.name, 1, 80, 'disc name'), diameterMm),
@@ -354,11 +359,12 @@ function parseDisc(raw: Record<string, unknown>, size: number, version: 1 | 2 | 
     disc.tracks.push(makeTrack('track-1', diameterMm / 2, pattern.id))
     return disc
   }
-  const physical = version === 4
+  const physical = version >= 4
   const substrate = physical ? raw.substrate : 'opaque'
   if (substrate !== 'opaque' && substrate !== 'transparent') throw new Error('Invalid substrate material')
   return {
     ...disc, substrate,
+    substrateOpacity: number(raw.substrateOpacity ?? 1, 0, 1, 'Substrate opacity'),
     inkOpacity: physical ? number(raw.inkOpacity, 0, 1, 'Artwork opacity') : 1,
     thicknessMm: physical ? number(raw.thicknessMm, 0.01, 100, 'Thickness') : 0.5,
     spacingMm: physical ? number(raw.spacingMm, 0, 100, 'Spacing below layer') : 0,
@@ -399,10 +405,10 @@ function parseImage(raw: Record<string, unknown>, size: number): ReferenceImage 
 export function validateDocument(raw: unknown): DocumentConfig {
   const data = record(raw, 'document')
   const version = data.schemaVersion
-  if (version !== 1 && version !== 2 && version !== 3 && version !== 4) throw new Error('Unsupported schema version')
+  if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) throw new Error('Unsupported schema version')
   const legacy = version === 1
   const canvasDiameterMm = number(data.canvasDiameterMm, 20, 2000, 'Canvas diameter')
-  const patterns = list(version === 4 ? data.patterns : [], 0, 600, 'patterns', raw => parsePattern(raw))
+  const patterns = list(version >= 4 ? data.patterns : [], 0, 600, 'patterns', raw => parsePattern(raw))
   const discs = list(data.discs, legacy ? 1 : 0, 30, 'discs', disc => parseDisc(disc, canvasDiameterMm, version, patterns))
   if (legacy) discs.sort((left, right) => right.diameterMm - left.diameterMm)
   const byId = new Map(discs.map(disc => [disc.id, disc]))
@@ -432,8 +438,11 @@ export function validateDocument(raw: unknown): DocumentConfig {
   if (links.some(link => link.from === link.to || !nodeIds.has(link.from) || !nodeIds.has(link.to))) {
     throw new Error('Links must connect two different reference nodes')
   }
+  const recent = version === 5 ? data.recentColors : []
+  if (!Array.isArray(recent) || recent.length > 16) throw new Error('Invalid document color palette')
+  const recentColors = [...new Set(recent.map(color))]
   return {
-    schemaVersion: 4, canvasDiameterMm, discs, patterns, references, nodes, links,
+    schemaVersion: 5, canvasDiameterMm, discs, patterns, recentColors, references, nodes, links,
     stepUnit: legacy ? 'step' : string(data.stepUnit, 1, 24, 'time unit'),
     stepsPerCycle: number(data.stepsPerCycle, 1, 100000, 'Steps per cycle', true),
     currentStep: number(data.currentStep, 0, MAX_STEP, 'Current step', true),

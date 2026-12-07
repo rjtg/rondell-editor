@@ -1,5 +1,5 @@
-import { polarPoint } from './geometry'
-import { displayFields, fieldLayout, fieldText, rotatePoint, trackBands, trackSegments, windowPose } from './assembly'
+import { fieldLayout } from './arc-label'
+import { displayFields, fieldText, rotatePoint, trackBands, trackSegments, windowPose } from './assembly'
 import { RotationSystem } from './rotation'
 import { MAX_STEP, type Disc, type DocumentConfig, type InspectionWindow, type Track } from './model'
 import { boundariesMeet, couldIntersect, emptyRegion, hasArea, intersect, losesArea, sector, subtract, windowRegion, type Region } from './regions'
@@ -146,15 +146,9 @@ function inspectWindow(
           const fields = displayFields(slice.segment)
           const labels = fields.map(field => [fieldText(field), field.symbol === 'none' ? '' : field.symbol].filter(Boolean).join(' · '))
           seen.push({ key: `${trackKey}/${slice.segment.id}`, label: labels.join(' / ') || slice.label })
-          const angle = start + slice.sweep / 2
-          const center = polarPoint(0, 0, track.radiusMm, angle)
-          for (const [index, mark] of fieldLayout(track, slice.segment, slice.sweep).entries()) {
+          for (const [index, mark] of fieldLayout(track, slice.segment, slice.start, slice.sweep, disc.initialAngleDeg).entries()) {
             const readableMark = mark.legible && mark.boxes.every(box => {
-              const point = rotatePoint(box.x, box.y, angle)
-              const bounds = windowRegion({
-                ...window, xMm: center.x + point.x, yMm: center.y + point.y, angleDeg: angle,
-                shape: { kind: 'rectangle', widthMm: box.width, heightMm: box.height },
-              })
+              const bounds = sector(box.inner, box.outer, box.start + phase, box.sweep)
               return !losesArea(bounds, intersect(bounds, exposed))
             })
             if (readableMark) readable.push({
@@ -170,13 +164,13 @@ function inspectWindow(
         if (ink.length) visible = subtract(beforeLayer, ...ink)
       }
     }
-    if (disc.substrate === 'opaque') {
-      if (hasArea(visible)) {
-        if (targetLayer || !target) background = true
-        if (disc.opacity < 1) result.add('blended')
-      }
-      if (disc.opacity === 1) remaining = subtract(remaining, layer.coverage)
-    } else if (disc.opacity === 1 && ink.length) remaining = subtract(remaining, ...ink)
+    const substrate = disc.substrate === 'opaque' ? disc.substrateOpacity : 0
+    if (substrate > 0 && hasArea(visible)) {
+      if (targetLayer || !target) background = true
+      if (disc.opacity * substrate < 1) result.add('blended')
+    }
+    if (disc.opacity === 1 && substrate === 1) remaining = subtract(remaining, layer.coverage)
+    else if (disc.opacity === 1 && ink.length) remaining = subtract(remaining, ...ink)
   }
   if (target && !targetSeen && !result.has('hidden')) {
     if (targetTrackHit || !hasArea(remaining) && !background) result.add('obstructed')
