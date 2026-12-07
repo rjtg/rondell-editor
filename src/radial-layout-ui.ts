@@ -1,13 +1,14 @@
-import { button, field, row, select } from './forms'
+import { button, row, select } from './forms'
 import { makePattern, makeTrack, newId, type Disc, type DocumentConfig } from './model'
 import type { Edit, Selection } from './properties'
 import { bandsOverlap, MAX_TRACKS, radialLayout, redistribute, type Band } from './radial-layout'
-import { element } from './render'
+import { liveNumber, mm, previewBands } from './layout-preview'
 
-export function radialLayoutControls(config: DocumentConfig, disc: Disc, selection: Selection, edit: Edit): HTMLElement {
-  const panel = document.createElement('details')
-  const heading = document.createElement('summary')
-  heading.textContent = 'Automatic radial layout'
+export function radialLayoutControls(
+  config: DocumentConfig, disc: Disc, selection: Selection, edit: Edit, close: () => void,
+): HTMLElement {
+  const panel = document.createElement('div')
+  panel.className = 'layout-form'
   const output = document.createElement('output')
   output.setAttribute('aria-live', 'polite')
   const preview = document.createElement('div')
@@ -24,6 +25,7 @@ export function radialLayoutControls(config: DocumentConfig, disc: Disc, selecti
   const apply = button('Apply radial layout', () => {
     if (!plan) return
     const bands = plan
+    close()
     edit(next => {
       const current = next.discs.find(item => item.id === disc.id)!
       if (mode === 'redistribute') {
@@ -44,7 +46,7 @@ export function radialLayoutControls(config: DocumentConfig, disc: Disc, selecti
     }, true)
   })
   const numberField = (label: string, value: number, set: (value: number) => void) =>
-    field(label, value, input => { set(input === '' ? NaN : Number(input)); update() }, 'number')
+    liveNumber(label, value, input => { set(input); update() })
   const countField = numberField('New tracks', count, value => { count = value })
   function update(): void {
     countField.hidden = mode === 'redistribute'
@@ -61,21 +63,10 @@ export function radialLayoutControls(config: DocumentConfig, disc: Disc, selecti
       const other = config.discs.some(item => item.id !== disc.id && item.visible &&
         item.tracks.some(track => bands.some(band => bandsOverlap(band, track))))
       const target = mode === 'redistribute' && config.discs.some(item => item.windows.some(window => window.targetId === disc.id))
-      const svg = element('svg', { viewBox: `${-radius} ${-radius} ${radius * 2} ${radius * 2}`,
-        role: 'img', 'aria-label': 'Proposed radial track layout' })
-      svg.append(element('circle', { r: radius, fill: '#f0f3f5' }))
-      if (mode === 'create') {
-        for (const track of disc.tracks) svg.append(element('circle', {
-          r: track.radiusMm, fill: 'none', stroke: '#c4ccd1', 'stroke-width': track.widthMm,
-        }))
-      }
-      for (const [index, band] of bands.entries()) {
-        svg.append(element('circle', { r: band.radiusMm, fill: 'none', stroke: index % 2 ? '#75b3bf' : '#28758a', 'stroke-width': band.widthMm }))
-      }
-      preview.append(svg)
-      const format = (value: number) => value.toLocaleString('en', { maximumFractionDigits: 4, useGrouping: false })
+      preview.append(previewBands(radius, bands, [radius]))
       output.textContent = [
-        `Width ${format(bands[0].widthMm)} mm. Centers ${bands.map(band => format(band.radiusMm)).join(', ')} mm.`,
+        `Width ${mm(bands[0].widthMm)} mm. Centers ${bands.map(band => mm(band.radiusMm)).join(', ')} mm.`,
+        `Disc diameter ${mm(disc.diameterMm)} mm.`,
         target ? 'Review apertures targeting this disc after redistribution.' : '',
         other ? 'Some bands overlap a track on another layer. Review occlusion in assembled view.' : '',
       ].filter(Boolean).join(' ')
@@ -87,7 +78,7 @@ export function radialLayoutControls(config: DocumentConfig, disc: Disc, selecti
     apply.disabled = !plan
   }
 
-  panel.append(heading,
+  panel.append(
     select('Radial layout mode', mode, disc.tracks.length
       ? [['redistribute', 'Redistribute existing tracks'], ['create', 'Add new tracks']]
       : [['create', 'Add new tracks']], value => { mode = value; update() }),

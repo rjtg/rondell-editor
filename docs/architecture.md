@@ -9,7 +9,8 @@ The editor uses Vite, strict TypeScript, DOM controls, and native SVG. Polygon c
 | `model.ts` | Document types, initial data, validation, and schema migration. |
 | `assembly.ts` | Shared radial geometry, group poses, stacking checks, and elevations. |
 | `arc-label.ts` | Arc layout, reading direction, and curved glyph footprints. |
-| `radial-layout.ts`, `radial-layout-ui.ts` | Equal-width annular distribution, validation, and preview. |
+| `radial-layout.ts`, `radial-layout-ui.ts` | Per-disc equal-width annular distribution, validation, and preview. |
+| `assembly-layout.ts`, `assembly-layout-ui.ts` | Fit-to-tracks geometry, cross-layer track order and bounds, warnings, and preview. |
 | `segment-sequence.ts`, `segment-band.ts` | Delimited row parsing, clipboard interaction, selection, and batch edits. |
 | `examples.ts` | Synthetic assembly and track-editing fixtures exposed in the editor. |
 | `placement.ts` | Bounded candidate generation and ranking through window inspection. |
@@ -47,6 +48,10 @@ The canvas sums signed changes between pointer bearings to preserve full turns a
 The SVG renderer draws substrate and ink separately inside the physical disc mask, with aperture transforms shared by the region engine. Assembled mode follows actual front-to-back ordering. Construction displays substrate and aperture outlines, while exploded mode offsets the sheet artwork and adds a cross-section computed from accumulated gaps and thickness. Component export omits the substrate fill and exports the preserved cut geometry separately.
 
 Window analysis walks the front-facing physical coverage inside the cutout. Opaque paint removes painted regions from the remaining viewing area. Opaque substrate removes the full uncut disc region. Translucent coverage produces a blended diagnostic. The same arc-layout routine places SVG text on self-contained numbered paths and defines conservative sector footprints for readability. Upright-at-initial-angle mode fixes each path’s direction before animation, so printed marks retain their orientation on the sheet. Segment IDs and readable field signatures are tracked independently. An analysis worker also ranks candidate placements by running the same inspection pipeline across the chosen steps, rejecting obstructed, ambiguous, or unreadable candidates. Draft geometry and rotation are rendered during pointer edits and committed as one undoable change.
+
+## Track layout authority
+
+Per-disc redistribution uses the current disc boundary. Fit takes the existing artwork geometry as fixed and calculates a proposed substrate diameter. Cross-layer layout uses the selected shared annulus inside the canvas, then checks each owning disc and its unselected tracks. The dialog offers explicit enlargement when a disc is too small. Layouts are transient until applied as one history edit. Aperture associations stay intact, with warnings for targets whose geometry or sheet boundary changes. These operations store the resulting dimensions in existing schema v5 fields.
 
 ## Verification
 

@@ -133,13 +133,15 @@ const edit: Edit = (change, structural) => {
 }
 
 function choose(layer: string, track?: string, segment?: string): void {
-  if (selection.layer !== layer) {
+  const changedLayer = selection.layer !== layer
+  if (changedLayer) {
     selection.window = undefined
     selection.group = undefined
   }
   Object.assign(selection, { layer, track, segment })
   if (isolate && isolate !== layer) isolate = layer || undefined
   refresh(true)
+  if (changedLayer) get('properties').parentElement?.scrollTo({ top: 0 })
 }
 
 const canvas = new Canvas(get('preview'), edit, choose, stop, renderPose)
@@ -176,7 +178,7 @@ function refresh(structural = false): void {
     : 'All layers are stationary.'
   if (structural) {
     renderLayers()
-    const panels = properties(config, selection, edit, () => refresh(true))
+    const panels = properties(config, selection, edit, () => refresh(true), () => store.document)
     if (!selection.layer) panels.push(...referenceProperties(config, edit, () => get<HTMLInputElement>('reference-file').click()))
     get('properties').replaceChildren(...panels)
   } else {

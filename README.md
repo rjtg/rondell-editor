@@ -31,7 +31,13 @@ Import optional SVG, PNG, JPEG, or WebP underlays from **Document settings**. Re
 
 ## Lay out and edit tracks
 
-Open **Automatic radial layout** in a disc's **Tracks** panel. Set the usable inner and outer radii and an optional gap. Preview the equal-width bands and their exact centers before applying. Add tracks in a free annulus or redistribute the existing tracks in radial order. One undo restores the old geometry.
+Select a disc in **Layers**. The first section of **Properties**, **Disc and track tools**, contains the track selector and the layout actions.
+
+- **Distribute tracks evenly** previews equal-width bands within the disc's current diameter. Set usable inner and outer radii and an optional gap. Create tracks in a free annulus or redistribute existing tracks in radial order.
+- **Fit disc to tracks** previews a diameter based on the outermost track edge plus your clearance. Review any aperture warnings and choose **Apply fitted diameter**. The fit is a one-time edit.
+- **Distribute across layers** also appears under **Document settings**. Choose the tracks to include, then use alternating, grouped, or custom order from inside to outside. The shared annulus controls spacing. Allow disc enlargement explicitly if an assigned band needs more room. Review the diameter and occlusion warnings before applying.
+
+Choose a track from the selector and click **Segment sequence** in the same section. This takes you to the value and color band and focuses its active cell. **Built-in example → 7. Track layout and editing** provides a six-segment pattern to try.
 
 The **Segment sequence** band runs in angular order from the track's start angle. Tab and Shift+Tab move through values, and the left and right arrows move between cells. Select nonconsecutive segments with the checkboxes, or Shift-click for a range. Paste a CSV, whitespace-separated line, or spreadsheet row into the band. Use `_` or an empty comma/tab-delimited cell for a blank value. A paste needs the same count as the entire band or the selected group. **Replace values** and **Replace colors** apply the row to every cell, and colors use six-digit hex notation. Palette swatches apply the stored color to the selection, with a single undo for the operation.
 
@@ -60,6 +66,8 @@ npm run build
 npx playwright install chromium
 npm run test:e2e
 ```
+
+To check the published build, set `RONDELL_EDITOR_TEST_URL=https://rjtg.github.io/rondell-editor/` when running the browser suite.
 
 See [requirements and limits](docs/requirements.md) and [technical architecture](docs/architecture.md).
 

@@ -7,8 +7,8 @@ export interface Band {
   widthMm: number
 }
 
-export function radialLayout(count: number, inner: number, outer: number, gap: number, discRadius: number): Band[] {
-  if (!Number.isInteger(count) || count < 1 || count > MAX_TRACKS) throw new Error(`Choose 1–${MAX_TRACKS} tracks.`)
+export function radialLayout(count: number, inner: number, outer: number, gap: number, discRadius: number, maxTracks = MAX_TRACKS): Band[] {
+  if (!Number.isInteger(count) || count < 1 || count > maxTracks) throw new Error(`Choose 1–${maxTracks} tracks.`)
   if (![inner, outer, gap, discRadius].every(Number.isFinite) || inner < 0 || outer <= inner || outer > discRadius) {
     throw new Error(`Choose an inner radius below the outer radius, within 0–${discRadius} mm.`)
   }
