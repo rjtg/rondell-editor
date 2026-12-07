@@ -1,0 +1,234 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test, type Page } from '@playwright/test'
+
+async function enter(page: Page, label: string, value: string): Promise<void> {
+  const input = page.getByLabel(label, { exact: true })
+  await input.fill(value)
+  await input.press('Tab')
+}
+
+test('builds a design, manipulates a window, analyzes cycles, and reopens JSON', async ({ page }) => {
+  const failures: string[] = []
+  page.on('pageerror', error => failures.push(error.message))
+  await page.goto('./')
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await expect(page.locator('[data-layer]')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add disc', exact: true }).click()
+  await enter(page, 'Name', 'Disc A')
+  await enter(page, 'Period (steps/revolution)', '8')
+  await page.getByRole('button', { name: 'Add track', exact: true }).click()
+  await enter(page, 'Segment count', '4')
+  await enter(page, 'Segment text', 'Alpha')
+  await enter(page, 'Segment value', '7')
+  await page.getByLabel('Segment symbol').selectOption('diamond')
+  await page.getByLabel('Equal segment sizes').uncheck()
+  await enter(page, 'Segment sweep (°)', '45')
+  await page.getByRole('button', { name: 'Add disc', exact: true }).click()
+  await enter(page, 'Name', 'Disc B')
+  await enter(page, 'Diameter (mm)', '120')
+  await enter(page, 'Period (steps/revolution)', '6')
+  await page.getByLabel('Direction').selectOption('ccw')
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Disc B copy', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Delete layer', exact: true }).click()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Disc B copy', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Disc B copy', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add stationary layer' }).click()
+  await enter(page, 'Name', 'Cover')
+  await page.getByRole('button', { name: 'Add window' }).click()
+  await page.getByLabel('Window shape').selectOption('circle')
+  await enter(page, 'Window X (mm)', '30')
+  await enter(page, 'Window Y (mm)', '-135')
+  await enter(page, 'Window radius (mm)', '8')
+  await expect(page.locator('svg mask circle')).toHaveCount(2)
+  await expect(page.locator('#window-states')).toContainText('Alpha')
+  await page.getByRole('button', { name: 'Lower', exact: true }).click()
+  await page.getByRole('button', { name: 'Lower', exact: true }).click()
+  await expect(page.locator('#window-states')).toContainText('obstructed')
+  await page.getByRole('button', { name: 'Raise', exact: true }).click()
+  await page.getByRole('button', { name: 'Raise', exact: true }).click()
+  await expect(page.locator('#window-states')).toContainText('Alpha')
+  await page.getByRole('button', { name: 'Isolate' }).click()
+  await expect(page.locator('[data-layer]')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Isolate' }).click()
+
+  const handle = page.locator('[data-handle="window"]')
+  const box = await handle.boundingBox()
+  if (!box) throw new Error('Window handle was not rendered.')
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2, { steps: 4 })
+  await page.mouse.up()
+  await expect(page.getByLabel('Window X (mm)')).not.toHaveValue('30')
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(page.getByLabel('Window X (mm)')).toHaveValue('30')
+  const view = page.locator('#preview svg')
+  const fitted = await view.getAttribute('viewBox')
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  const zoomed = await view.getAttribute('viewBox')
+  expect(zoomed).not.toBe(fitted)
+  const center = await view.boundingBox()
+  if (!center) throw new Error('Canvas was not rendered.')
+  await page.keyboard.down('Shift')
+  await page.mouse.move(center.x + center.width / 2, center.y + center.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(center.x + center.width / 2 + 25, center.y + center.height / 2 + 15)
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
+  await expect(view).not.toHaveAttribute('viewBox', zoomed!)
+  await page.getByRole('button', { name: 'Fit', exact: true }).click()
+  await expect(view).toHaveAttribute('viewBox', fitted!)
+
+  await expect(page.locator('#period')).toContainText('24 steps')
+  await enter(page, 'Step', '25')
+  await expect(page.locator('#positions')).toContainText('Cycle 2')
+  await expect(page.locator('#positions')).toContainText('300.00°')
+  await page.getByRole('button', { name: 'Previous step', exact: true }).click()
+  await expect(page.getByLabel('Step', { exact: true })).toHaveValue('24')
+  await page.getByRole('button', { name: '+ cycle', exact: true }).click()
+  await expect(page.getByLabel('Step', { exact: true })).toHaveValue('48')
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(async () => Number(await page.getByLabel('Step', { exact: true }).inputValue())).toBeGreaterThan(48)
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await page.getByRole('button', { name: 'Analyze interval' }).click()
+  await expect(page.getByRole('button', { name: 'Download CSV' })).toBeEnabled()
+  const csvDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download CSV' }).click()
+  const csv = await readFile(await (await csvDownload).path(), 'utf8')
+  expect(csv).toContain('step,window_id,window,target,contents,flags,signature,changed_windows')
+  expect(csv.split('\r\n')).toHaveLength(51)
+
+  const save = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save JSON' }).click()
+  const path = await (await save).path()
+  const original = JSON.parse(await readFile(path, 'utf8'))
+  expect(original.discs[2].windows[0].shape).toEqual({ kind: 'circle', radiusMm: 8 })
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.locator('#file').setInputFiles(path)
+  await expect(page.locator('#status')).toHaveText('Document opened.')
+  const roundTrip = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save JSON' }).click()
+  expect(JSON.parse(await readFile(await (await roundTrip).path(), 'utf8'))).toEqual(original)
+  await page.getByLabel('Autosave', { exact: true }).check()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Cover', exact: true })).toBeVisible()
+  await page.getByLabel('Autosave', { exact: true }).uncheck()
+  expect(failures).toEqual([])
+})
+
+test('imports a reference, exports production SVG at a one-to-one scale, and rejects invalid imports', async ({ page }) => {
+  await page.goto('./')
+  await page.locator('#reference-file').setInputFiles({
+    name: 'Reference.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><rect width="100" height="50" fill="#88aabb"/></svg>'),
+  })
+  await expect(page.locator('svg image')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Add node', exact: true }).click()
+  await page.getByRole('button', { name: 'Add node', exact: true }).click()
+  await page.getByRole('button', { name: 'Add link', exact: true }).click()
+  await expect(page.locator('[data-role="reference-graph"] line')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Add stationary layer' }).click()
+  await page.getByRole('button', { name: 'Add window' }).click()
+  await page.getByLabel('Window shape').selectOption('sector')
+  await page.getByRole('button', { name: 'Export SVG', exact: true }).click()
+  await enter(page, 'Page bleed (mm)', '2')
+  const save = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download SVG', exact: true }).click()
+  const xml = await readFile(await (await save).path(), 'utf8')
+  const metrics = await page.evaluate(svg => {
+    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
+    return {
+      error: doc.querySelector('parsererror')?.textContent,
+      width: doc.documentElement.getAttribute('width'),
+      viewBox: doc.documentElement.getAttribute('viewBox'),
+      cutRadius: doc.querySelector('#cutting-outlines circle')?.getAttribute('r'),
+      windowArc: doc.querySelector('#cutting-outlines path')?.getAttribute('d'),
+      groups: [...doc.querySelectorAll('svg > g')].map(group => group.id),
+      ruler: doc.querySelector('[data-length-mm]')?.getAttribute('data-length-mm'),
+    }
+  }, xml)
+  expect(metrics.error).toBeUndefined()
+  expect(metrics.width).toBe('380mm')
+  expect(metrics.viewBox).toBe('-190 -190 380 380')
+  expect(metrics.cutRadius).toBe('180')
+  expect(metrics.windowArc).toContain('A165.6')
+  expect(metrics.groups).toEqual(['printable-content', 'cutting-outlines', 'alignment-markers'])
+  expect(metrics.ruler).toBe('10')
+
+  const json = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save JSON' }).click()
+  const path = await (await json).path()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await expect(page.locator('svg image')).toHaveCount(0)
+  await page.locator('#file').setInputFiles(path)
+  await expect(page.locator('svg image')).toHaveCount(1)
+  await expect(page.locator('[data-role="reference-graph"] line')).toHaveCount(1)
+  await expect(page.locator('svg mask path')).toHaveCount(1)
+
+  await page.locator('#file').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"schemaVersion":999}') })
+  await expect(page.locator('#status')).toContainText('Unsupported schema version')
+  await expect(page.locator('[data-layer]')).toHaveCount(4)
+})
+
+test('keeps the editor operable on a narrow viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Document settings', exact: true }).click()
+  await enter(page, 'Steps per cycle', '12')
+  await expect(page.getByLabel('Steps per cycle', { exact: true })).toHaveValue('12')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('reveals rotating artwork through a stationary circular mask and exports the composed view', async ({ page }) => {
+  await page.goto('./')
+  const disc = {
+    id: 'target', name: 'Disc A', diameterMm: 180, periodSteps: 4, initialAngleDeg: 0,
+    direction: 1, visible: true, rotating: true, opacity: 1, color: '#ffffff', windows: [],
+    tracks: [{
+      id: 'track', name: 'Track 1', radiusMm: 54, widthMm: 28, startDeg: -45, uniform: true, stroke: '#273542',
+      segments: ['#ff0000', '#ffff00', '#0000ff', '#00ff00'].map((color, i) => ({
+        id: `cell-${i}`, sweepDeg: 90, color, text: '', value: null, symbol: 'none',
+      })),
+    }],
+  }
+  const cover = {
+    ...disc, id: 'cover', name: 'Cover', rotating: false, color: '#eeeeee', tracks: [],
+    windows: [{
+      id: 'cut', name: 'Window 1', targetId: 'target', xMm: 0, yMm: -54, angleDeg: 0, shape: { kind: 'circle', radiusMm: 7 },
+    }],
+  }
+  await page.locator('#file').setInputFiles({
+    name: 'example.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      schemaVersion: 2, canvasDiameterMm: 200, stepsPerCycle: 5, stepUnit: 'step', currentStep: 0,
+      discs: [disc, cover], references: [], nodes: [], links: [],
+    })),
+  })
+  await expect(page.locator('#status')).toHaveText('Document opened.')
+  const readColors = () => page.locator('#preview svg').evaluate(async (svg) => {
+    const copy = svg.cloneNode(true) as SVGSVGElement
+    copy.setAttribute('viewBox', '-100 -100 200 200')
+    copy.setAttribute('width', '200')
+    copy.setAttribute('height', '200')
+    const image = new Image()
+    image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy))
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 200
+    const context = canvas.getContext('2d')!
+    context.drawImage(image, 0, 0)
+    return [[100, 46], [110, 46]].map(([x, y]) => [...context.getImageData(x, y, 1, 1).data])
+  })
+  expect(await readColors()).toEqual([[255, 0, 0, 255], [238, 238, 238, 255]])
+  await page.getByRole('button', { name: 'Next step' }).click()
+  expect(await readColors()).toEqual([[0, 255, 0, 255], [238, 238, 238, 255]])
+  await page.getByRole('button', { name: 'Export SVG', exact: true }).click()
+  const save = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download SVG', exact: true }).click()
+  const xml = await readFile(await (await save).path(), 'utf8')
+  expect(xml).toContain('width="216mm"')
+  expect(xml).toContain('rotate(90)')
+  expect(xml).toContain('mask="url(#rondell-cut-1)"')
+})

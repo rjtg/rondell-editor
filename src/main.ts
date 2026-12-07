@@ -1,132 +1,372 @@
 import './style.css'
-import { defaultDocument, validateDocument, type DocumentConfig, type Disc } from './model'
+import { analysisPanel, visibleStates } from './analysis-ui'
+import { Canvas } from './canvas'
+import { exportDialog } from './export-ui'
+import { button, row } from './forms'
 import { angleAtStep } from './geometry'
-import { buildPreview } from './render'
+import { blankDocument, defaultDocument, makeDisc, MAX_STEP, newId, validateDocument, type Disc } from './model'
+import { properties, type Edit, type Selection } from './properties'
+import { readReference, referenceProperties } from './references'
+import { inspectWindows, prepareWindows, repetitionPeriod } from './simulation'
+import { EditorState } from './state'
 
-let config: DocumentConfig = defaultDocument()
-const root = document.querySelector<HTMLDivElement>('#app')
+const key = 'rondell-editor-autosave'
+const root = document.querySelector('#app')
 if (!root) throw new Error('Missing app root')
 
 root.innerHTML = `
-  <header><div><h1>Rondell Editor</h1><p>Generic concentric-disc preview · v0.1</p></div><div class="actions"><button id="save">Save JSON</button><button id="load">Load JSON</button><button id="svg">Download SVG</button><input id="file" type="file" accept="application/json,.json" hidden></div></header>
-  <main><section class="preview-panel"><div id="preview"></div><div class="timeline"><button id="previous" aria-label="Previous step">−1</button><label>Step <input id="step" type="number" min="0" max="1000000" step="1"></label><button id="next" aria-label="Next step">+1</button><button id="cycle">+ cycle</button><button id="reset">Reset</button></div><div id="positions"></div></section>
-  <aside><h2>Document</h2><label>Canvas diameter (mm)<input id="canvas" type="number" min="20" max="2000" step="1"></label><label>Steps per cycle<input id="steps" type="number" min="1" max="100000" step="1"></label><h2>Discs</h2><div id="discs"></div><p class="note">Preview geometry only. Export is not fabrication-ready or calibrated to physical units.</p></aside></main>
-  <p id="status" role="status" aria-live="polite"></p>`
+<header class="masthead">
+  <h1>Rondell Editor</h1>
+  <div class="toolbar">
+    <button id="new">New</button><button id="example">Example</button>
+    <button id="load">Open JSON</button><button id="save">Save JSON</button><button id="svg">Export SVG</button>
+    <input id="file" type="file" accept="application/json,.json" hidden>
+    <input id="reference-file" type="file" accept="image/svg+xml,image/png,image/jpeg,image/webp" hidden>
+    <label class="toggle"><input id="autosave" type="checkbox"> Autosave</label>
+    <button id="undo">Undo</button><button id="redo">Redo</button>
+  </div>
+</header>
+<main class="workspace">
+  <aside class="layers" aria-label="Layer list">
+    <h2>Layers</h2>
+    <div class="toolbar">
+      <button id="add-disc">Add disc</button><button id="add-cover">Add stationary layer</button>
+    </div>
+    <div id="layers"></div>
+  </aside>
+  <section class="stage" aria-label="Editor canvas">
+    <div class="toolbar canvas-bar">
+      <button id="zoom-out" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="zoom-in" aria-label="Zoom in">+</button>
+      <label class="toggle"><input id="snap" type="checkbox" checked> Snap</label>
+      <span class="hint">Shift + drag to pan</span>
+    </div>
+    <div id="preview"></div>
+    <div class="toolbar timeline" aria-label="Timeline">
+      <button id="reset">Reset</button><button id="previous" aria-label="Previous step">−1</button>
+      <label>Step <input id="step" type="number" min="0" max="${MAX_STEP}" step="1"></label>
+      <button id="next" aria-label="Next step">+1</button><button id="cycle">+ cycle</button>
+      <button id="play">Play</button>
+      <label>Steps/s <input id="speed" type="number" min="0.25" max="60" step="0.25" value="4"></label>
+    </div>
+    <div id="positions" aria-label="Angular positions"></div>
+    <div id="window-states"></div>
+  </section>
+  <aside class="inspector" aria-label="Properties">
+    <h2>Properties</h2>
+    <div id="properties"></div>
+  </aside>
+</main>
+<section class="analysis" aria-label="Simulation analysis"><h2>Simulation analysis</h2><p id="period"></p><div id="analysis"></div></section>
+<p id="status" role="status" aria-live="polite"></p>`
 
-const get = <T extends HTMLElement>(id: string): T => {
+const get = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const node = document.getElementById(id)
-  if (!node) throw new Error(`Missing element: ${id}`)
+  if (!node) throw new Error(`Missing element ${id}`)
   return node as T
 }
-const status = (message: string): void => { get('status').textContent = message }
-const download = (name: string, content: string, type: string): void => {
-  const url = URL.createObjectURL(new Blob([content], { type }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+
+let autosave = false
+let startupMessage = ''
+let initial = defaultDocument()
+try {
+  const saved = localStorage.getItem(key)
+  if (saved !== null) {
+    autosave = true
+    initial = validateDocument(JSON.parse(saved))
+  }
+} catch {
+  startupMessage = 'Autosave could not be restored.'
 }
-const mutate = (change: (next: DocumentConfig) => void): void => {
-  const next = structuredClone(config)
-  change(next)
+
+const store = new EditorState(initial)
+const selection: Selection = { layer: '' }
+let isolate: string | undefined
+let timer: number | undefined
+let documentRevision = 0
+
+const status = (message: string): void => { get('status').textContent = message }
+
+function persist(): void {
+  if (!autosave) return
   try {
-    config = validateDocument(next)
-    status('')
-    update()
-  } catch (error) {
-    status(error instanceof Error ? error.message : 'Invalid input')
-    update()
+    localStorage.setItem(key, JSON.stringify(store.document))
+  } catch {
+    status('Autosave is unavailable. Use Save JSON to keep this document.')
   }
 }
-const readNumber = (input: HTMLInputElement): number => Number(input.value)
-function update(): void {
-  get('preview').replaceChildren(buildPreview(config))
-  get<HTMLInputElement>('step').value = String(config.currentStep)
-  get<HTMLInputElement>('canvas').value = String(config.canvasDiameterMm)
-  get<HTMLInputElement>('steps').value = String(config.stepsPerCycle)
-  const positions = get('positions')
-  positions.replaceChildren()
-  config.discs.forEach(disc => {
-    const p = document.createElement('p')
-    p.textContent = `${disc.name}: ${angleAtStep(disc, config.currentStep).toFixed(2)}°`
-    positions.append(p)
-  })
-  renderDiscControls()
+
+function download(name: string, content: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type }))
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = name
+  anchor.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-function renderDiscControls(): void {
-  const target = get('discs')
-  target.replaceChildren()
-  config.discs.forEach((disc, index) => {
-    const card = document.createElement('fieldset')
-    const legend = document.createElement('legend')
-    legend.textContent = disc.name
-    card.append(legend)
-    const numeric = (title: string, field: 'diameterMm' | 'periodSteps' | 'initialAngleDeg', min: number, max: number, step = 1): void => {
-      const label = document.createElement('label')
-      label.textContent = title
-      const input = document.createElement('input')
-      input.type = 'number'
-      input.min = String(min)
-      input.max = String(max)
-      input.step = String(step)
-      input.value = String(disc[field])
-      input.addEventListener('change', () => mutate(d => { d.discs[index][field] = readNumber(input) }))
-      label.append(input)
-      card.append(label)
-    }
-    numeric('Diameter (mm)', 'diameterMm', 10, config.canvasDiameterMm)
-    numeric('Period (steps/revolution)', 'periodSteps', 1, 100000)
-    numeric('Initial angle (°)', 'initialAngleDeg', -36000, 36000)
-    const directionLabel = document.createElement('label')
-    directionLabel.textContent = 'Direction'
-    const select = document.createElement('select')
-    for (const [value, caption] of [['1', 'Clockwise'], ['-1', 'Counterclockwise']]) {
-      const opt = document.createElement('option')
-      opt.value = value
-      opt.textContent = caption
-      select.append(opt)
-    }
-    select.value = String(disc.direction)
-    select.addEventListener('change', () => mutate(d => { d.discs[index].direction = Number(select.value) as Disc['direction'] }))
-    directionLabel.append(select)
-    card.append(directionLabel)
-    const label = document.createElement('label')
-    label.className = 'check'
-    const checkbox = document.createElement('input')
-    checkbox.type = 'checkbox'
-    checkbox.checked = disc.visible
-    checkbox.addEventListener('change', () => mutate(d => { d.discs[index].visible = checkbox.checked }))
-    label.append(checkbox, document.createTextNode('Visible'))
-    card.append(label)
-    target.append(card)
-  })
+
+const edit: Edit = (change, structural) => {
+  try {
+    store.edit(change)
+    documentRevision++
+    analysis.invalidate()
+    status('')
+    refresh(structural)
+    persist()
+  } catch (error) {
+    status(error instanceof Error ? error.message : 'Invalid input')
+    refresh(true)
+  }
 }
-get('previous').addEventListener('click', () => mutate(d => { d.currentStep = Math.max(0, d.currentStep - 1) }))
-get('next').addEventListener('click', () => mutate(d => { d.currentStep = Math.min(1000000, d.currentStep + 1) }))
-get('cycle').addEventListener('click', () => mutate(d => { d.currentStep = Math.min(1000000, d.currentStep + d.stepsPerCycle) }))
-get('reset').addEventListener('click', () => mutate(d => { d.currentStep = 0 }))
-get<HTMLInputElement>('step').addEventListener('change', (event) => mutate(d => { d.currentStep = readNumber(event.target as HTMLInputElement) }))
-get<HTMLInputElement>('canvas').addEventListener('change', (event) => mutate(d => { d.canvasDiameterMm = readNumber(event.target as HTMLInputElement) }))
-get<HTMLInputElement>('steps').addEventListener('change', (event) => mutate(d => { d.stepsPerCycle = readNumber(event.target as HTMLInputElement) }))
-get('save').addEventListener('click', () => download('rondell-config.json', JSON.stringify(config, null, 2), 'application/json'))
-get('svg').addEventListener('click', () => {
-  download('rondell-preview.svg', new XMLSerializer().serializeToString(buildPreview(config)), 'image/svg+xml')
-})
-get('load').addEventListener('click', () => get<HTMLInputElement>('file').click())
-get<HTMLInputElement>('file').addEventListener('change', async (event) => {
+
+function choose(layer: string, track?: string, segment?: string): void {
+  if (selection.layer !== layer) selection.window = undefined
+  Object.assign(selection, { layer, track, segment })
+  if (isolate && isolate !== layer) isolate = layer || undefined
+  refresh(true)
+}
+
+const canvas = new Canvas(get('preview'), edit, choose)
+const analysis = analysisPanel(get('analysis'), () => store.document, download)
+let prepared = prepareWindows(store.document)
+let preparedRevision = documentRevision
+
+function refresh(structural = false): void {
+  const config = store.document
+  if (selection.layer && !config.discs.some(disc => disc.id === selection.layer)) {
+    Object.assign(selection, { layer: '', track: undefined, segment: undefined, window: undefined })
+  }
+  if (isolate && !config.discs.some(disc => disc.id === isolate)) isolate = undefined
+  if (preparedRevision !== documentRevision) {
+    prepared = prepareWindows(config)
+    preparedRevision = documentRevision
+  }
+  get('period').textContent = config.discs.some(disc => disc.rotating)
+    ? `Combined rotation period · ${repetitionPeriod(config.discs).toLocaleString()} steps`
+    : 'All layers are stationary.'
+  if (structural) {
+    renderLayers()
+    const panels = properties(config, selection, edit, () => refresh(true))
+    if (!selection.layer) panels.push(...referenceProperties(config, edit, () => get<HTMLInputElement>('reference-file').click()))
+    get('properties').replaceChildren(...panels)
+  } else {
+    for (const layer of get('layers').querySelectorAll<HTMLButtonElement>('[data-layer-id]')) {
+      const disc = config.discs.find(item => item.id === layer.dataset.layerId)
+      if (disc) updateLayerButton(layer, disc)
+    }
+  }
+  get<HTMLButtonElement>('undo').disabled = !store.canUndo
+  get<HTMLButtonElement>('redo').disabled = !store.canRedo
+  renderTime()
+}
+
+function renderTime(): void {
+  const config = store.document
+  canvas.show(config, selection, isolate)
+  const step = get<HTMLInputElement>('step')
+  if (document.activeElement !== step || timer === undefined) step.value = String(config.currentStep)
+  const angles = config.discs.map(disc => {
+    const node = document.createElement('span')
+    node.textContent = `${disc.name} · ${angleAtStep(disc, config.currentStep).toFixed(2)}°`
+    return node
+  })
+  const cycle = document.createElement('span')
+  cycle.textContent = `Cycle ${Math.floor(config.currentStep / config.stepsPerCycle) + 1} · ${config.stepUnit} ${config.currentStep % config.stepsPerCycle}`
+  get('positions').replaceChildren(cycle, ...angles)
+  get('window-states').replaceChildren(...visibleStates(inspectWindows(prepared, config.currentStep)))
+}
+
+function updateLayerButton(node: HTMLButtonElement, disc: Disc): void {
+  node.title = `${disc.rotating ? 'Rotating disc' : 'Stationary layer'}${disc.visible ? '' : ' · Hidden'}`
+  const swatch = document.createElement('span')
+  swatch.className = 'swatch'
+  swatch.style.backgroundColor = disc.color
+  node.replaceChildren(swatch, disc.name)
+}
+
+function renderLayers(): void {
+  const config = store.document
+  const doc = button('Document settings', () => choose(''))
+  doc.setAttribute('aria-pressed', String(!selection.layer))
+  const layers = [...config.discs].reverse().map(disc => {
+    const node = button(disc.name, () => choose(disc.id))
+    node.className = 'layer'
+    node.dataset.layerId = disc.id
+    node.setAttribute('aria-pressed', String(selection.layer === disc.id))
+    updateLayerButton(node, disc)
+    return node
+  })
+  const index = config.discs.findIndex(disc => disc.id === selection.layer)
+  const actions = document.createElement('div')
+  actions.className = 'layer-actions'
+  if (index >= 0) {
+    const move = (delta: number) => edit(next => {
+      const [disc] = next.discs.splice(index, 1)
+      next.discs.splice(index + delta, 0, disc)
+    }, true)
+    const up = button('Raise', () => move(1))
+    up.disabled = index === config.discs.length - 1
+    const down = button('Lower', () => move(-1))
+    down.disabled = index === 0
+    const solo = button('Isolate', () => {
+      isolate = isolate ? undefined : selection.layer
+      solo.setAttribute('aria-pressed', String(Boolean(isolate)))
+      refresh()
+    })
+    solo.setAttribute('aria-pressed', String(Boolean(isolate)))
+    actions.append(
+      row(up, down),
+      row(button('Duplicate', duplicate), solo),
+      button('Delete layer', () => edit(next => {
+        next.discs = next.discs.filter(disc => disc.id !== selection.layer)
+        for (const layer of next.discs) layer.windows = layer.windows.filter(window => window.targetId !== selection.layer)
+      }, true)),
+    )
+  }
+  get('layers').replaceChildren(doc, ...layers, actions)
+}
+
+function duplicate(): void {
+  const index = store.document.discs.findIndex(disc => disc.id === selection.layer)
+  if (index < 0) return
+  const copy = structuredClone(store.document.discs[index])
+  copy.id = newId()
+  copy.name = `${copy.name.slice(0, 75)} copy`
+  addLayer(copy, index + 1)
+}
+
+function addLayer(disc: Disc, index = store.document.discs.length): void {
+  edit(next => { next.discs.splice(index, 0, disc) }, true)
+  if (store.document.discs.some(item => item.id === disc.id)) choose(disc.id)
+}
+
+function createLayer(rotating: boolean): void {
+  const config = store.document
+  const diameter = Math.min(config.canvasDiameterMm, 360)
+  const name = `${rotating ? 'Disc' : 'Stationary layer'} ${config.discs.length + 1}`
+  addLayer(makeDisc(newId(), name, diameter, rotating))
+}
+
+function stop(): void {
+  if (timer !== undefined) window.clearInterval(timer)
+  timer = undefined
+  get('play').textContent = 'Play'
+}
+
+function seek(step: number): void {
+  if (!Number.isSafeInteger(step) || step < 0) {
+    status('Enter a nonnegative whole step in range.')
+  } else {
+    store.seek(step)
+    persist()
+  }
+  renderTime()
+}
+
+function jog(delta: number): void {
+  const current = store.document.currentStep
+  seek(delta > MAX_STEP - current ? MAX_STEP : Math.max(0, current + delta))
+  if (store.document.currentStep === MAX_STEP) stop()
+}
+
+function start(): void {
+  const speed = get<HTMLInputElement>('speed').valueAsNumber
+  if (speed < 0.25 || speed > 60 || !Number.isFinite(speed)) {
+    status('Playback speed must be between 0.25 and 60 steps per second.')
+    return
+  }
+  timer = window.setInterval(() => jog(1), 1000 / speed)
+  get('play').textContent = 'Pause'
+}
+
+function replace(next: typeof initial): void {
+  stop()
+  store.replace(next)
+  documentRevision++
+  analysis.invalidate()
+  isolate = undefined
+  choose('')
+  canvas.reset()
+  persist()
+}
+
+function history(redo: boolean): void {
+  if (redo) store.redo()
+  else store.undo()
+  documentRevision++
+  analysis.invalidate()
+  refresh(true)
+  persist()
+}
+
+get('add-disc').onclick = () => createLayer(true)
+get('add-cover').onclick = () => createLayer(false)
+get('undo').onclick = () => history(false)
+get('redo').onclick = () => history(true)
+get('zoom-out').onclick = () => canvas.zoom(1 / 1.25)
+get('zoom-in').onclick = () => canvas.zoom(1.25)
+get('fit').onclick = () => canvas.reset()
+get<HTMLInputElement>('snap').onchange = event => { canvas.snap = (event.target as HTMLInputElement).checked }
+get('new').onclick = () => replace(blankDocument())
+get('example').onclick = () => replace(defaultDocument())
+get('previous').onclick = () => jog(-1)
+get('next').onclick = () => jog(1)
+get('cycle').onclick = () => jog(store.document.stepsPerCycle)
+get('reset').onclick = () => seek(0)
+get('play').onclick = () => { if (timer === undefined) start(); else stop() }
+get('speed').onchange = () => { if (timer !== undefined) { stop(); start() } }
+get<HTMLInputElement>('step').onchange = event => seek((event.target as HTMLInputElement).valueAsNumber)
+get('save').onclick = () => download('rondell-design.json', JSON.stringify(store.document, null, 2), 'application/json')
+get('svg').onclick = exportDialog(root, () => store.document, () => selection.layer, download)
+get<HTMLInputElement>('reference-file').onchange = async event => {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
+  const revision = documentRevision
+  input.value = ''
   try {
-    if (file.size > 1000000) throw new Error('JSON file is too large')
-    config = validateDocument(JSON.parse(await file.text()))
-    status('Configuration loaded')
-    update()
+    const { aspect, ...reference } = await readReference(file)
+    if (revision !== documentRevision) throw new Error('The document changed while the image was opening. Import the file again.')
+    const size = store.document.canvasDiameterMm
+    edit(next => next.references.push({
+      ...reference, widthMm: Math.max(0.01, Math.min(size, size * aspect)), heightMm: Math.max(0.01, Math.min(size, size / aspect)),
+    }), true)
   } catch (error) {
-    status(error instanceof Error ? error.message : 'Invalid JSON file')
-  } finally {
-    input.value = ''
+    status(error instanceof Error ? error.message : 'Reference import failed.')
+  }
+}
+get('load').onclick = () => get<HTMLInputElement>('file').click()
+get<HTMLInputElement>('file').onchange = async event => {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  const revision = documentRevision
+  input.value = ''
+  try {
+    const next = validateDocument(JSON.parse(await file.text()))
+    if (revision !== documentRevision) throw new Error('The document changed while the file was opening. Open the file again.')
+    replace(next)
+    status('Document opened.')
+  } catch (error) {
+    status(error instanceof Error ? error.message : 'Invalid JSON document')
+  }
+}
+
+get<HTMLInputElement>('autosave').checked = autosave
+get<HTMLInputElement>('autosave').onchange = event => {
+  autosave = (event.target as HTMLInputElement).checked
+  if (autosave) persist()
+  else {
+    try { localStorage.removeItem(key) }
+    catch { status('The browser blocked removal of the local autosave.') }
+  }
+}
+
+document.addEventListener('keydown', event => {
+  if (!(event.ctrlKey || event.metaKey) || (event.target as Element | null)?.closest('input, select, textarea')) return
+  if (event.key.toLowerCase() === 'z') {
+    event.preventDefault()
+    history(event.shiftKey)
   }
 })
-update()
+refresh(true)
+status(startupMessage)

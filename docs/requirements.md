@@ -1,36 +1,30 @@
 # Requirements
 
 ## Purpose
-Interactive 2D browser editor for concentric discs rotating about a shared center, arbitrary radial tracks, and stationary inspection windows. Users explore geometric layouts and discrete-time rotational patterns before creating physical models.
 
-## Non-goals
-No domain-specific application data, gameplay, map or economic logic. No tooth-level gear design, friction, torque, manufacturing tolerances, or claim of mechanical feasibility. No backend, accounts, telemetry, or synchronization.
+Provide a browser-based geometric and kinematic editor for concentric discs with independent rotation, configurable tracks, and stationary inspection windows. Examples and fixtures use generic labels and synthetic values. Mechanics, material tolerances, backend services, accounts, and synchronization are outside the scope.
 
-## Model
-- Versioned JSON document; editable canvas diameter in millimeters.
-- Discs: stable ID, name, diameter (mm), period (positive integer steps per full turn), initial angle (degrees), direction (+1 clockwise, -1 counterclockwise), visibility.
-- Configurable timeline: steps per cycle and nonnegative integer current step.
-- Zero degrees at 12 o'clock; angles increase clockwise.
-- Disc rotation is angle = initial angle + direction * 360 * step / period (modulo 360). Each period is independent.
-- Later: radial tracks, independently styled segments and editable stationary windows with angle/radius constraints.
+## Milestones
 
-## v0.1 acceptance
-- SVG preview with concentric discs and division marks.
-- Editable disc diameter/period/phase/direction/visibility.
-- Editable canvas diameter and timeline cycle length; previous/next/jump navigation.
-- Three abstract sample discs with periods 24/22/26 steps.
-- Validated JSON import/export and viewport SVG preview export.
-- Usable on desktop/mobile; labelled inputs; clear error feedback.
-- Unit tests cover wraparound, reverse rotation, nonmatching cycles, invalid data.
-- Preview SVG export is **not** dimensionally calibrated for fabrication.
+| Milestone | Workflows |
+| --- | --- |
+| v0.1 | Preview a three-disc example with periods 24, 22, and 26; edit physical dimensions and phase; navigate discrete time; import and save JSON. |
+| v0.2 | Build from a blank document; add, duplicate, delete, rename, and reorder layers; edit circular tracks and fixed inspection windows; control visibility, opacity, isolation, direct manipulation, snapping, alignment, and history. |
+| v0.3 | Edit equal or variable segment values and styles; import reference images and add nodes and links; play across cycles; inspect target contents and analyze state changes; export CSV. |
+| v0.4 | Produce 1:1 SVG component and composition exports with separate printable, cut, alignment, and optional reference groups; use adjustable bleed and the calibration checklist. |
 
-## Future milestones
-### v0.2
-Add/delete/reorder discs and circular tracks, add/delete/edit fixed inspection windows (start angle, sweep, inner/outer radius, target layer), interaction handles and numeric precision, clipping and layering, undo/redo.
-### v0.3
-Generic optional SVG underlays and user-defined nodes/links, editable visual segment values, time playback, state change summaries, export of generic statistics.
-### v0.4
-Calibrated 1:1 SVG exports with millimeter coordinates, separate production/reference layers, alignment indicators, configurable bleed and verification checklist. Physical prototype remains necessary to validate fit.
+## Physical and temporal conventions
 
-## Constraints
-All defaults and examples must remain abstract. Export JSON must have a stable schema and imports must validate bounds. No design-specific assets or diagrams bundled with the app.
+- Dimensions are in millimeters. Discs share the origin. Positive X is right and positive Y is down.
+- Angles are clockwise from twelve o'clock. Phase is independent of track start angles and all segment sweeps.
+- A layer's place in the stack controls occlusion. Windows belong to stationary layers and use fixed positions relative to the origin. Their target must be another layer and should sit below the cover.
+- The timeline spans nonnegative safe integer steps. A design cycle groups steps for navigation and display. The exact combined rotation period is the least common multiple of rotating disc periods, including hidden discs.
+- Combined window states use stable segment identities. Matching labels or values on two different segments still count as separate states. A transition compares consecutive samples at the chosen cadence. An unchanged interval spans two or more successive samples with the same combined state.
+
+## Limits
+
+Documents support 30 layers, 20 tracks per layer, 360 segments per track, 30 windows per stationary layer, and eight reference images of up to 2 MB per import. Analysis supports 5,000 time samples and 15,000 window observations per run. Local autosave capacity depends on the browser.
+
+Window masks and cutting paths use exact SVG circles, lines, and arcs. Analysis approximates arcs with chords to a maximum sagitta of 0.02 mm and ignores intersections at or below 0.000001 mm². Tangencies and features at the tolerance scale require visual inspection. Analysis concerns the geometric areas occupied by the segment and its background and treats translucent overlaps as blended. Reference images and annotations are independent of inspection coverage.
+
+Cut paths follow each component's geometry. Windows that overlap or extend past the edge still have individual contours in the cutting group. Inspect and resolve those contours before production. Composition bleed adds page margin. Component bleed also extends the printable background beyond the nominal disc diameter. A component's window interiors remain printable until cut. Fonts remain SVG text and are subject to font substitution by external tools.

@@ -22,3 +22,8 @@ describe('angles', () => {
     expect(polarPoint(10, 10, 5, 0)).toEqual({ x: 10, y: 5 })
   })
 })
+
+it('keeps stationary artwork at its initial angle', () => {
+  const disc = { ...defaultDocument().discs[0], rotating: false, initialAngleDeg: -30 }
+  expect(angleAtStep(disc, Number.MAX_SAFE_INTEGER)).toBe(330)
+})
