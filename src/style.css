@@ -115,3 +115,13 @@ fieldset .segment-cell input[type="color"] { height: 1.65rem; }
 .palette { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .palette-swatch { font-size: 0; width: 1.65rem; height: 1.65rem; padding: 0; }
 fieldset textarea { box-sizing: border-box; width: 100%; resize: vertical; font: inherit; }
+
+dialog.layout-dialog { width: min(660px, calc(100vw - 2rem)); max-height: 90dvh; overflow: auto; }
+.layout-form { display: grid; gap: 0.65rem; }
+.layout-form output { font-weight: 600; }
+.layout-track-selection { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.5rem; max-height: 12rem; overflow: auto; }
+.layout-track-selection fieldset { margin: 0; }
+.layout-order { margin: 0; padding-inline-start: 1.5rem; max-height: 11rem; overflow: auto; }
+.layout-order button { margin: 0.15rem 0; }
+
+.layout-dialog-header { justify-content: space-between; }

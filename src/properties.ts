@@ -1,3 +1,4 @@
+import { crossLayerAction } from './assembly-layout-ui'
 import { button, field, group, numeric, row, select, toggle } from './forms'
 import { independentRotation, MAX_RATIO_TERM } from './model'
 import type { Disc, DocumentConfig, Rotation } from './model'
@@ -16,13 +17,14 @@ export interface Selection {
   pattern?: string
 }
 
-export function properties(config: DocumentConfig, selection: Selection, edit: Edit, refresh: () => void): HTMLElement[] {
+export function properties(config: DocumentConfig, selection: Selection, edit: Edit, refresh: () => void, current: () => DocumentConfig): HTMLElement[] {
   const disc = config.discs.find(item => item.id === selection.layer)
   if (!disc) return [
     group('Document',
       numeric('Canvas diameter (mm)', config.canvasDiameterMm, value => edit(next => { next.canvasDiameterMm = value })),
       numeric('Steps per cycle', config.stepsPerCycle, value => edit(next => { next.stepsPerCycle = value })),
       field('Time unit', config.stepUnit, value => edit(next => { next.stepUnit = value })),
+      crossLayerAction(current, edit),
     ),
     patternLibrary(config, selection, edit, refresh),
   ]
@@ -113,8 +115,9 @@ export function properties(config: DocumentConfig, selection: Selection, edit: E
     )
   }
 
-  const tracks = trackControls(config, disc, selection, edit, refresh)
+  const tracks = trackControls(config, disc, selection, edit, refresh, current)
+  tracks.panel.hidden = disc.tracks.length === 0
   return motion.mode === 'stationary'
-    ? [...windowControls(config, disc, selection, editDisc, refresh), layer, tracks]
-    : [layer, tracks]
+    ? [tracks.navigation, ...windowControls(config, disc, selection, editDisc, refresh), layer, tracks.panel]
+    : [tracks.navigation, layer, tracks.panel]
 }

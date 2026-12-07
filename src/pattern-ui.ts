@@ -2,6 +2,8 @@ import { button, field, group, numeric, row, select, toggle } from './forms'
 import { makePattern, makeSegment, makeTrack, MAX_SEGMENTS, newId, symbols, type Disc, type DocumentConfig, type Pattern, type Segment, type Track } from './model'
 import { segmentBand } from './segment-band'
 import { segmentValue } from './segment-sequence'
+import { crossLayerAction, fitAction } from './assembly-layout-ui'
+import { layoutAction } from './layout-preview'
 import { radialLayoutControls } from './radial-layout-ui'
 import type { Edit, Selection } from './properties'
 
@@ -84,7 +86,7 @@ function freeRadius(disc: Disc, width: number, preferred: number): number {
     .sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred))[0] ?? preferred
 }
 
-export function trackControls(config: DocumentConfig, disc: Disc, selection: Selection, edit: Edit, refresh: () => void): HTMLElement {
+export function trackControls(config: DocumentConfig, disc: Disc, selection: Selection, edit: Edit, refresh: () => void, current: () => DocumentConfig): { navigation: HTMLElement; panel: HTMLElement } {
   const track = disc.tracks.find(item => item.id === selection.track) ?? disc.tracks[0]
   const editDisc = (apply: (next: Disc) => void, structural = false) => edit(next => {
     const match = next.discs.find(item => item.id === disc.id)
@@ -104,19 +106,34 @@ export function trackControls(config: DocumentConfig, disc: Disc, selection: Sel
       next.discs.find(item => item.id === disc.id)?.tracks.push(item)
     }, true)
   }
-  const panel = group('Tracks',
+  const panel = group('Track and pattern properties')
+  const sequence = button('Segment sequence', () => {
+    const band = panel.querySelector<HTMLElement>('.segment-band')
+    band?.scrollIntoView({ block: 'center' })
+    band?.querySelector<HTMLInputElement>('.segment-cell.active input[type="text"]')?.focus({ preventScroll: true })
+  })
+  sequence.disabled = !track
+  const navigation = group('Disc and track tools',
     select('Track', track?.id ?? '', disc.tracks.map(item => [item.id, item.name] as const), value => {
       selection.track = value
       selection.segment = undefined
       refresh()
     }),
-    row(button('Add track', () => addTrack()), button('Add track from library', () => {
+    row(sequence, button('Add track', () => addTrack())),
+    row(
+      layoutAction('Distribute tracks evenly', close => {
+        const document = current()
+        return radialLayoutControls(document, document.discs.find(item => item.id === disc.id)!, selection, edit, close)
+      }),
+      fitAction(current, disc.id, edit),
+      crossLayerAction(current, edit),
+    ),
+    button('Add track from library', () => {
       if (config.patterns.length) addTrack(config.patterns.find(item => item.id === selection.pattern)?.id ?? config.patterns[0].id)
       else addTrack()
-    })),
-    radialLayoutControls(config, disc, selection, edit),
+    }),
   )
-  if (!track) return panel
+  if (!track) return { navigation, panel }
   const pattern = config.patterns.find(item => item.id === track.patternId)!
   const change = (apply: (next: Track) => void, structural = false) => editDisc(next => {
     const draft = next.tracks.find(item => item.id === track.id)
@@ -168,9 +185,9 @@ export function trackControls(config: DocumentConfig, disc: Disc, selection: Sel
         }
       }, true)
     }),
-    group('Shared pattern segments', ...patternEditor(config, pattern, selection, edit)),
   )
-  return panel
+  panel.prepend(group('Shared pattern segments', ...patternEditor(config, pattern, selection, edit)))
+  return { navigation, panel }
 }
 
 function patternFields(
