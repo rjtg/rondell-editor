@@ -346,7 +346,7 @@ test('configures, drives, and reopens a coupled train with multi-turn canvas rot
   await page.getByRole('button', { name: 'Save JSON' }).click()
   const path = await (await save).path()
   const saved = JSON.parse(await readFile(path, 'utf8'))
-  expect(saved.schemaVersion).toBe(5)
+  expect(saved.schemaVersion).toBe(6)
   expect(saved.discs[1].rotation).toEqual({ mode: 'coupled', driverId: 'disc-a', numerator: 2, denominator: 3, direction: 1 })
   expect(saved.discs[2].rotation).toEqual({ mode: 'coupled', driverId: 'disc-b', numerator: 1, denominator: 2, direction: -1 })
   await page.getByRole('button', { name: 'New', exact: true }).click()

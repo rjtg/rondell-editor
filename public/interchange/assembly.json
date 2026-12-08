@@ -1,0 +1,286 @@
+{
+  "schemaVersion": 6,
+  "canvasDiameterMm": 230,
+  "stepsPerCycle": 12,
+  "patterns": [
+    {
+      "id": "p-a",
+      "name": "Pattern A",
+      "segments": [
+        {
+          "id": "segment-1",
+          "value": 1,
+          "fields": [
+            {
+              "id": "field-a",
+              "value": "1",
+              "symbol": "triangle"
+            }
+          ],
+          "text": "Field A"
+        },
+        {
+          "id": "segment-2",
+          "value": 1,
+          "fields": [
+            {
+              "id": "field-a",
+              "value": "2",
+              "symbol": "triangle"
+            }
+          ]
+        },
+        {
+          "id": "segment-3",
+          "value": 2,
+          "fields": [
+            {
+              "id": "field-a",
+              "value": "3",
+              "symbol": "triangle"
+            }
+          ]
+        },
+        {
+          "id": "segment-4",
+          "value": 4,
+          "fields": [
+            {
+              "id": "field-a",
+              "value": "4",
+              "symbol": "triangle"
+            }
+          ],
+          "text": "Field D"
+        },
+        {
+          "id": "segment-5",
+          "value": 4,
+          "fields": [
+            {
+              "id": "field-a",
+              "value": "5",
+              "symbol": "triangle"
+            }
+          ]
+        },
+        {
+          "id": "segment-6",
+          "value": 2,
+          "fields": [
+            {
+              "id": "field-a",
+              "value": "6",
+              "symbol": "triangle"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p-b",
+      "name": "Pattern B",
+      "uniform": false,
+      "segments": [
+        {
+          "id": "segment-1",
+          "value": 1,
+          "sweepDeg": 82
+        },
+        {
+          "id": "segment-2",
+          "value": 2,
+          "sweepDeg": 91
+        },
+        {
+          "id": "segment-3",
+          "value": 3,
+          "sweepDeg": 87
+        },
+        {
+          "id": "segment-4",
+          "value": 4,
+          "sweepDeg": 100
+        }
+      ]
+    }
+  ],
+  "discs": [
+    {
+      "id": "disc-a",
+      "name": "Disc A",
+      "diameterMm": 201,
+      "initialAngleDeg": 28,
+      "substrate": "transparent",
+      "rotation": {
+        "mode": "independent",
+        "periodSteps": 12
+      },
+      "tracks": [
+        {
+          "id": "track-a",
+          "name": "Track A",
+          "radiusMm": 45,
+          "widthMm": 18,
+          "startDeg": -30,
+          "patternId": "p-a",
+          "labelOrientation": "inward"
+        }
+      ]
+    },
+    {
+      "id": "disc-b",
+      "name": "Disc B",
+      "diameterMm": 201,
+      "initialAngleDeg": -17,
+      "substrate": "transparent",
+      "spacingMm": 0.4,
+      "rotation": {
+        "mode": "coupled",
+        "driverId": "disc-a",
+        "numerator": -1,
+        "denominator": 2
+      },
+      "tracks": [
+        {
+          "id": "track-b",
+          "name": "Track B",
+          "radiusMm": 78,
+          "widthMm": 20,
+          "startDeg": -35,
+          "patternId": "p-b",
+          "labelOrientation": "outward"
+        }
+      ]
+    },
+    {
+      "id": "cover",
+      "name": "Cover",
+      "diameterMm": 204,
+      "rotation": {
+        "mode": "stationary"
+      },
+      "substrate": "transparent",
+      "initialAngleDeg": 47,
+      "groups": [
+        {
+          "id": "group-a",
+          "name": "Display A",
+          "xMm": 14,
+          "yMm": -62,
+          "angleDeg": 20,
+          "widthMm": 28,
+          "heightMm": 55,
+          "labelOrientation": "outward",
+          "borders": [
+            {
+              "color": "#193849",
+              "widthMm": 0.65
+            },
+            {
+              "color": "#bf482a",
+              "widthMm": 0.6
+            }
+          ],
+          "borderSpacingMm": 0.7
+        }
+      ],
+      "windows": [
+        {
+          "id": "window-a",
+          "name": "Window A",
+          "groupId": "group-a",
+          "targetId": "disc-a",
+          "targetTrackId": "track-a",
+          "xMm": 1,
+          "yMm": 16,
+          "angleDeg": 12,
+          "labelOrientation": "inward",
+          "shape": {
+            "kind": "rectangle",
+            "widthMm": 15,
+            "heightMm": 9
+          }
+        },
+        {
+          "id": "window-b",
+          "name": "Window B",
+          "groupId": "group-a",
+          "targetId": "disc-b",
+          "targetTrackId": "track-b",
+          "xMm": 0,
+          "yMm": -16,
+          "angleDeg": -12,
+          "shape": {
+            "kind": "circle",
+            "radiusMm": 5
+          }
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "node-a",
+      "name": "Node A",
+      "xMm": -49,
+      "yMm": 73,
+      "fill": "#d96030",
+      "outline": "#622111",
+      "labelOrientation": "upright"
+    },
+    {
+      "id": "node-b",
+      "name": "Node B",
+      "xMm": 52,
+      "yMm": 82,
+      "fill": "#307da4",
+      "outline": "#142b54",
+      "labelOrientation": "upright"
+    },
+    {
+      "id": "node-c",
+      "name": "Node C",
+      "xMm": -76,
+      "yMm": -54,
+      "fill": "#379564",
+      "labelOrientation": "inward"
+    }
+  ],
+  "links": [
+    {
+      "id": "link-a",
+      "from": "node-a",
+      "to": "node-b",
+      "directed": true,
+      "color": "#ad3d25"
+    },
+    {
+      "id": "link-b",
+      "from": "node-b",
+      "to": "node-a",
+      "directed": true,
+      "color": "#1c5f8a"
+    },
+    {
+      "id": "link-c",
+      "from": "node-a",
+      "to": "node-c"
+    }
+  ],
+  "recentColors": [
+    "#d96030",
+    "#307da4"
+  ],
+  "references": [
+    {
+      "id": "ref-a",
+      "name": "Reference A",
+      "type": "image/svg+xml",
+      "widthMm": 60,
+      "heightMm": 60,
+      "opacity": 0.3,
+      "data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2MCIgaGVpZ2h0PSI2MCI+PGNpcmNsZSBjeD0iMzAiIGN5PSIzMCIgcj0iMTQiIGZpbGw9IiNkYmU3ZWEiLz48L3N2Zz4="
+    }
+  ]
+}

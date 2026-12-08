@@ -47,6 +47,7 @@ describe('sequence input', () => {
     expect(() => segmentSequence('1 2 3 4 5', 6, segmentValue)).toThrow('Expected 6 cells, received 5')
     expect(() => segmentSequence('1\t2\n3\t4', 4, segmentValue)).toThrow('single row')
     expect(() => segmentSequence('1,Infinity', 2, segmentValue)).toThrow('Cell 2')
+    expect(segmentSequence('"1","", "-2", "0"', 4, segmentValue)).toEqual([1, null, -2, 0])
     expect(() => segmentValue('0x20')).toThrow('Enter a number')
     expect(() => segmentValue('1e100')).toThrow('out of range')
     expect(segmentSequence('#112233\t#FFAA00', 2, segmentColor)).toEqual(['#112233', '#ffaa00'])
@@ -88,7 +89,7 @@ describe('curved labels and physical settings', () => {
     const previous = validateDocument({ ...config, schemaVersion: 4, discs: config.discs.map(disc => ({
       ...disc, substrateOpacity: undefined, tracks: disc.tracks.map(track => ({ ...track, labelOrientation: undefined })),
     })) })
-    expect(previous.schemaVersion).toBe(5)
+    expect(previous.schemaVersion).toBe(6)
     expect(previous.recentColors).toEqual([])
     expect(previous.discs[0].substrateOpacity).toBe(1)
     expect(previous.discs[0].tracks[0].labelOrientation).toBe('follow')

@@ -1,5 +1,7 @@
 import { radialPosition, rotatePoint, stackWarnings, windowPose } from './assembly'
 import { normalizeAngle, polarPoint } from './geometry'
+import { groupBorders } from './group-borders'
+import { groupLabelPose, labelInkBounds, windowLabelPose } from './label-orientation'
 import type { Disc, DocumentConfig, InspectionWindow, Track } from './model'
 import { bandsOverlap, MAX_TRACKS, radialLayout, type Band } from './radial-layout'
 
@@ -44,18 +46,25 @@ export function fitTrackDiameter(disc: Disc, edge: number, canvasDiameter: numbe
   const radius = Math.max(5, outerTrackEdge(disc.tracks) + edge)
   if (radius * 2 > canvasDiameter) throw new Error('Tracks and edge clearance exceed the canvas diameter.')
   for (const window of disc.windows) {
-    if (apertureReach(windowPose(disc, window)) > radius + 1e-9) {
+    const pose = windowPose(disc, window)
+    if (apertureReach(pose) > radius + 1e-9) {
       throw new Error(`The fitted edge would clip ${window.name}. Increase clearance or move the aperture explicitly.`)
+    }
+    const label = windowLabelPose(pose)
+    if (label) {
+      const bounds = labelInkBounds(window.name, label)
+      if (apertureReach({ ...pose, ...bounds, shape: { kind: 'rectangle', ...bounds } }) > radius + 1e-9) {
+        throw new Error(`The fitted edge would clip the label of ${window.name}. Increase clearance.`)
+      }
     }
   }
   for (const group of disc.groups) {
-    const reach = (widthMm: number, heightMm: number, shift = 0) => {
-      const center = rotatePoint(0, shift, group.angleDeg)
-      return apertureReach({ ...group, xMm: group.xMm + center.x, yMm: group.yMm + center.y,
-        shape: { kind: 'rectangle', widthMm, heightMm } })
-    }
-    if (Math.max(reach(group.widthMm + 0.5, group.heightMm + 0.5),
-      reach(group.name.length * 1.9, 3.5, -group.heightMm / 2 - 2)) > radius + 1e-9) {
+    const border = groupBorders(group)[0]
+    const borderReach = apertureReach({ ...group, shape: { kind: 'rectangle',
+      widthMm: border.width + border.widthMm, heightMm: border.height + border.widthMm } })
+    const bounds = labelInkBounds(group.name, groupLabelPose(group))
+    const labelReach = apertureReach({ ...group, ...bounds, shape: { kind: 'rectangle', ...bounds } })
+    if (Math.max(borderReach, labelReach) > radius + 1e-9) {
       throw new Error(`The fitted edge would clip the outline or label of ${group.name}. Increase clearance.`)
     }
   }

@@ -51,7 +51,15 @@ Window analysis walks the front-facing physical coverage inside the cutout. Opaq
 
 ## Track layout authority
 
-Per-disc redistribution uses the current disc boundary. Fit takes the existing artwork geometry as fixed and calculates a proposed substrate diameter. Cross-layer layout uses the selected shared annulus inside the canvas, then checks each owning disc and its unselected tracks. The dialog offers explicit enlargement when a disc is too small. Layouts are transient until applied as one history edit. Aperture associations stay intact, with warnings for targets whose geometry or sheet boundary changes. These operations store the resulting dimensions in existing schema v5 fields.
+Per-disc redistribution uses the current disc boundary. Fit takes the existing artwork geometry as fixed and calculates a proposed substrate diameter. Cross-layer layout uses the selected shared annulus inside the canvas, then checks each owning disc and its unselected tracks. The dialog offers explicit enlargement when a disc is too small. Layouts are transient until applied as one history edit. Aperture associations stay intact, with warnings for targets whose geometry or sheet boundary changes.
+
+## Styling and interchange
+
+`label-orientation.ts` defines radial direction for curved and flat text. Flat labels resolve their anchors in disc or assembly coordinates. The renderer and simulation share track mark layout, group border offsets, and label poses. The SVG layer mask cuts display artwork out of the apertures, and analysis subtracts the same holes from its ink geometry. The approximation for label occlusion is a rotated text box.
+
+`graph-geometry.ts` calculates reciprocal offsets perpendicular to the actual edge and intersects them with the node circles. The editor and SVG export share the graph renderer.
+
+The sequence panel and sidebar share one pattern editor and active segment. Bulk operations validate every cell before issuing a single history edit. The v6 importer expands concise source properties into the document model, checks object references and relative dimensions, and rejects unknown keyed properties. Tests validate the examples and canonical output against the published schema.
 
 ## Verification
 

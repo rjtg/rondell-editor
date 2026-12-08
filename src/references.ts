@@ -1,5 +1,5 @@
-import { button, field, group, numeric, row, select, toggle } from './forms'
-import { imageTypes, newId, type DocumentConfig, type ReferenceImage, type ReferenceNode } from './model'
+import { button, field, group, labelOptions, numeric, row, select, toggle } from './forms'
+import { defaultGraphColor, imageTypes, newId, type DocumentConfig, type ReferenceImage, type ReferenceLink, type ReferenceNode } from './model'
 import type { Edit } from './properties'
 
 function dataUrl(file: File): Promise<string> {
@@ -55,6 +55,11 @@ export function referenceProperties(config: DocumentConfig, edit: Edit, startImp
     }, structural)
     graph.append(group(node.name,
       field('Node name', node.name, value => change(next => { next.name = value }, true)),
+      select('Node label orientation', node.labelOrientation ?? 'upright', labelOptions,
+        value => change(next => { next.labelOrientation = value })),
+      field('Node fill', node.fill ?? defaultGraphColor, value => change(next => { next.fill = value }), 'color'),
+      toggle('Show node outline', node.outline !== undefined, value => change(next => { next.outline = value ? '#273542' : undefined }, true)),
+      ...(node.outline ? [field('Node outline color', node.outline, value => change(next => { next.outline = value }), 'color')] : []),
       numeric('Node X (mm)', node.xMm, value => change(next => { next.xMm = value })),
       numeric('Node Y (mm)', node.yMm, value => change(next => { next.yMm = value })),
       button('Delete node', () => edit(next => {
@@ -69,16 +74,17 @@ export function referenceProperties(config: DocumentConfig, edit: Edit, startImp
   add.disabled = options.length < 2
   graph.append(add)
   for (const link of config.links) {
+    const change = (apply: (next: ReferenceLink) => void, structural = false) => edit(next => {
+      const match = next.links.find(item => item.id === link.id)
+      if (match) apply(match)
+    }, structural)
     graph.append(group('Link',
-      select('From node', link.from, options.filter(([key]) => key !== link.to), value => edit(next => {
-        const match = next.links.find(item => item.id === link.id)
-        if (match) match.from = value
-      }, true)),
-      select('To node', link.to, options.filter(([key]) => key !== link.from), value => edit(next => {
-        const match = next.links.find(item => item.id === link.id)
-        if (match) match.to = value
-      }, true)),
-      row(button('Delete link', () => edit(next => { next.links = next.links.filter(item => item.id !== link.id) }, true))),
+      select('From node', link.from, options.filter(([key]) => key !== link.to), value => change(next => { next.from = value }, true)),
+      select('To node', link.to, options.filter(([key]) => key !== link.from), value => change(next => { next.to = value }, true)),
+      toggle('Directed link', link.directed ?? false, value => change(next => { next.directed = value })),
+      field('Link color', link.color ?? defaultGraphColor, value => change(next => { next.color = value }), 'color'),
+      row(button('Reverse endpoints', () => change(next => { [next.from, next.to] = [next.to, next.from] }, true)),
+        button('Delete link', () => edit(next => { next.links = next.links.filter(item => item.id !== link.id) }, true))),
     ))
   }
   return [images, graph]

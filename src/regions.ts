@@ -88,11 +88,21 @@ export function windowRegion(window: InspectionWindow): Region {
   const { shape, xMm, yMm, angleDeg } = window
   if (shape.kind === 'circle') return sector(0, shape.radiusMm, 0, 360, xMm, yMm)
   if (shape.kind === 'sector') return sector(shape.innerMm, shape.outerMm, angleDeg, shape.sweepDeg, xMm, yMm)
+  return rectangleRegion(xMm, yMm, angleDeg, shape.widthMm, shape.heightMm)
+}
+
+export function rectangleRegion(xMm: number, yMm: number, angleDeg: number, widthMm: number, heightMm: number, cornerRadius = 0): Region {
   const sine = Math.sin(angleDeg * Math.PI / 180)
   const cosine = Math.cos(angleDeg * Math.PI / 180)
-  const halfX = shape.widthMm / 2
-  const halfY = shape.heightMm / 2
-  const corners: Ring = [[-halfX, -halfY], [halfX, -halfY], [halfX, halfY], [-halfX, halfY]].map(([x, y]) =>
+  const halfX = widthMm / 2
+  const halfY = heightMm / 2
+  const radius = Math.min(cornerRadius, halfX, halfY)
+  const points: Ring = radius === 0
+    ? [[-halfX, -halfY], [halfX, -halfY], [halfX, halfY], [-halfX, halfY]]
+    : [[halfX - radius, -halfY + radius], [halfX - radius, halfY - radius],
+      [-halfX + radius, halfY - radius], [-halfX + radius, -halfY + radius]]
+      .flatMap(([x, y], index) => arc(radius, index * 90, 90, x, y))
+  const corners = points.map(([x, y]) =>
     pair(xMm + cosine * x - sine * y, yMm + sine * x + cosine * y))
   corners.push(corners[0])
   return region([[corners]])

@@ -1,4 +1,4 @@
-import { button, group, row } from './forms'
+import { button, group, row, select } from './forms'
 import type { Segment } from './model'
 import { segmentColor, segmentSequence, segmentValue } from './segment-sequence'
 
@@ -27,10 +27,17 @@ export function segmentBand(
   chosenColor.type = 'color'
   chosenColor.setAttribute('aria-label', 'Color for selected segments')
 
-  function destinations(all = false): number[] {
-    return all || selected.size < 2
-      ? segments.map((_, index) => index)
-      : [...selected].sort((a, b) => a - b)
+  const scopes = [
+    ['all', 'Entire sequence'], ['selected', 'Selected segments'],
+  ] as const
+  let scope: typeof scopes[number][0] = 'all'
+  const scopeField = select('Sequence scope', scope, scopes, value => { scope = value })
+  const scopeInput = scopeField.querySelector('select')!
+
+  function destinations(): number[] {
+    if (scope === 'all') return segments.map((_, index) => index)
+    if (!selected.size) throw new Error('Select at least one segment or choose Entire sequence.')
+    return [...selected].sort((a, b) => a - b)
   }
 
   function availableColorCells(): number[] {
@@ -46,9 +53,9 @@ export function segmentBand(
     }
   }
 
-  function paste(text: string, column: Column, all = false): void {
+  function paste(text: string, column: Column): void {
     report(() => {
-      const indices = destinations(all)
+      const indices = destinations()
       if (column === 'color') {
         const values = segmentSequence(text, indices.length, segmentColor)
         apply(indices.map((index, i) => ({ id: segments[index].id, color: values[i] })))
@@ -66,14 +73,16 @@ export function segmentBand(
   }
 
   function copy(column: Column): void {
-    bulk.value = copyText(column)
-    bulk.select()
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(bulk.value).then(
-        () => { message.textContent = 'Sequence copied.' },
-        () => { message.textContent = 'Sequence selected in the row. Use your system copy shortcut.' },
-      )
-    }
+    report(() => {
+      bulk.value = copyText(column)
+      bulk.select()
+      if (navigator.clipboard) {
+        void navigator.clipboard.writeText(bulk.value).then(
+          () => { message.textContent = 'Sequence copied.' },
+          () => { message.textContent = 'Sequence selected in the row. Use your system copy shortcut.' },
+        )
+      }
+    })
   }
 
   function applyColor(color: string): void {
@@ -123,6 +132,12 @@ export function segmentBand(
     const first = Math.min(end, anchor)
     const last = Math.max(end, anchor)
     for (let index = first; index <= last; index++) selected.add(index)
+    scopeFromSelection()
+  }
+
+  function scopeFromSelection(): void {
+    scope = selected.size ? 'selected' : 'all'
+    scopeInput.value = scope
     drawSelection()
   }
 
@@ -162,7 +177,7 @@ export function segmentBand(
         anchor = index
         if (selectedCell.checked) selected.add(index)
         else selected.delete(index)
-        drawSelection()
+        scopeFromSelection()
       }
       activate(segment.id)
     })
@@ -186,9 +201,9 @@ export function segmentBand(
         paste(text, text.includes('#') ? 'color' : column)
       })
       input.addEventListener('copy', event => {
-        if (selected.size < 2 && column === 'value' && input.selectionStart !== input.selectionEnd) return
+        if (scope === 'all' && column === 'value' && input.selectionStart !== input.selectionEnd) return
         event.preventDefault()
-        event.clipboardData?.setData('text/plain', copyText(column))
+        report(() => { event.clipboardData?.setData('text/plain', copyText(column)) })
       })
     }
     wrapper.append(label, value, color)
@@ -212,12 +227,12 @@ export function segmentBand(
   const hint = document.createElement('p')
   hint.className = 'hint'
   hint.textContent = 'Paste a spreadsheet row. Use _ or an empty comma/tab cell for a blank value. Shift-click selects a range.'
-  const panel = group('Segment sequence', grid, hint, bulk,
-    row(button('Replace values', () => paste(bulk.value, 'value', true)),
-      button('Replace colors', () => paste(bulk.value, 'color', true))),
+  const panel = group('Sequence values and colors', grid, hint, bulk,
+    row(scopeField, button('Replace values', () => paste(bulk.value, 'value')),
+      button('Replace colors', () => paste(bulk.value, 'color'))),
     row(button('Copy values', () => copy('value')), button('Copy colors', () => copy('color'))),
     row(chosenColor, button('Apply color', () => applyColor(chosenColor.value)),
-      button('Clear selection', () => { selected.clear(); drawSelection() }), selectionStatus),
+      button('Clear selection', () => { selected.clear(); scopeFromSelection() }), selectionStatus),
     palette, message,
   )
 

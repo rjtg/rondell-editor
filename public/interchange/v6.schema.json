@@ -1,0 +1,903 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rjtg.github.io/rondell-editor/interchange/v6.schema.json",
+  "title": "Rondell Editor document, version 6",
+  "description": "Use the editor to additionally validate cross-references, dimensions relative to the owning object, and rotation dependencies.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 6
+    },
+    "canvasDiameterMm": {
+      "type": "number",
+      "minimum": 20,
+      "maximum": 2000,
+      "default": 400
+    },
+    "stepsPerCycle": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000,
+      "default": 24
+    },
+    "currentStep": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "default": 0
+    },
+    "stepUnit": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 24,
+      "default": "step"
+    },
+    "discs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/disc"
+      },
+      "minItems": 0,
+      "maxItems": 30,
+      "default": []
+    },
+    "patterns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/pattern"
+      },
+      "minItems": 0,
+      "maxItems": 600,
+      "default": []
+    },
+    "recentColors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/color"
+      },
+      "minItems": 0,
+      "maxItems": 16,
+      "default": []
+    },
+    "references": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/referenceImage"
+      },
+      "minItems": 0,
+      "maxItems": 8,
+      "default": []
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      },
+      "minItems": 0,
+      "maxItems": 100,
+      "default": []
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/link"
+      },
+      "minItems": 0,
+      "maxItems": 200,
+      "default": []
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,48}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "orientation": {
+      "enum": [
+        "follow",
+        "upright",
+        "outward",
+        "inward"
+      ]
+    },
+    "symbol": {
+      "enum": [
+        "none",
+        "circle",
+        "square",
+        "triangle",
+        "diamond"
+      ],
+      "default": "none"
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "default": ""
+        },
+        "value": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60,
+          "default": ""
+        },
+        "symbol": {
+          "$ref": "#/$defs/symbol"
+        }
+      }
+    },
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          },
+          "minItems": 0,
+          "maxItems": 8,
+          "default": []
+        },
+        "sweepDeg": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 360,
+          "default": 30
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "default": ""
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "default": null
+        },
+        "symbol": {
+          "$ref": "#/$defs/symbol"
+        }
+      }
+    },
+    "pattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "segments"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "uniform": {
+          "type": "boolean",
+          "default": true
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/segment"
+          },
+          "minItems": 1,
+          "maxItems": 360
+        }
+      },
+      "if": {
+        "required": [
+          "uniform"
+        ],
+        "properties": {
+          "uniform": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "segments": {
+            "items": {
+              "required": [
+                "sweepDeg"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "patternId",
+        "radiusMm",
+        "widthMm"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "patternId": {
+          "$ref": "#/$defs/id"
+        },
+        "radiusMm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 999.995
+        },
+        "widthMm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 1000
+        },
+        "startDeg": {
+          "type": "number",
+          "minimum": -36000,
+          "maximum": 36000,
+          "default": 0
+        },
+        "stroke": {
+          "$ref": "#/$defs/color",
+          "default": "#273542"
+        },
+        "labelOrientation": {
+          "enum": [
+            "follow",
+            "upright",
+            "outward",
+            "inward",
+            "upright-initial"
+          ],
+          "default": "follow"
+        }
+      }
+    },
+    "rotation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "const": "stationary"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "const": "independent"
+            },
+            "periodSteps": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 24
+            },
+            "direction": {
+              "enum": [
+                1,
+                -1
+              ],
+              "default": 1
+            },
+            "manualAngleDeg": {
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000,
+              "default": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "detents"
+          ],
+          "properties": {
+            "mode": {
+              "const": "indexed"
+            },
+            "detents": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 360
+            },
+            "indexOffset": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "default": 0
+            },
+            "direction": {
+              "enum": [
+                1,
+                -1
+              ],
+              "default": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "driverId",
+            "numerator",
+            "denominator"
+          ],
+          "properties": {
+            "mode": {
+              "const": "coupled"
+            },
+            "driverId": {
+              "$ref": "#/$defs/id"
+            },
+            "numerator": {
+              "type": "integer",
+              "minimum": -1000000,
+              "maximum": 1000000,
+              "not": {
+                "const": 0
+              }
+            },
+            "denominator": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "direction": {
+              "enum": [
+                1,
+                -1
+              ],
+              "default": 1
+            }
+          }
+        }
+      ]
+    },
+    "border": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "color",
+        "widthMm"
+      ],
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "widthMm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 100
+        }
+      }
+    },
+    "windowGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "widthMm",
+        "heightMm"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "xMm": {
+          "type": "number",
+          "minimum": -2000,
+          "maximum": 2000,
+          "default": 0
+        },
+        "yMm": {
+          "type": "number",
+          "minimum": -2000,
+          "maximum": 2000,
+          "default": 0
+        },
+        "angleDeg": {
+          "type": "number",
+          "minimum": -36000,
+          "maximum": 36000,
+          "default": 0
+        },
+        "widthMm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 4000
+        },
+        "heightMm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 4000
+        },
+        "labelOrientation": {
+          "$ref": "#/$defs/orientation"
+        },
+        "borders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/border"
+          },
+          "minItems": 1,
+          "maxItems": 4
+        },
+        "borderSpacingMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0.6
+        }
+      }
+    },
+    "windowShape": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "widthMm",
+            "heightMm"
+          ],
+          "properties": {
+            "kind": {
+              "const": "rectangle"
+            },
+            "widthMm": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 4000
+            },
+            "heightMm": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 4000
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "radiusMm"
+          ],
+          "properties": {
+            "kind": {
+              "const": "circle"
+            },
+            "radiusMm": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 2000
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "innerMm",
+            "outerMm",
+            "sweepDeg"
+          ],
+          "properties": {
+            "kind": {
+              "const": "sector"
+            },
+            "innerMm": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1999.99
+            },
+            "outerMm": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 2000
+            },
+            "sweepDeg": {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 360
+            }
+          }
+        }
+      ]
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "shape"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "shape": {
+          "$ref": "#/$defs/windowShape"
+        },
+        "xMm": {
+          "type": "number",
+          "minimum": -2000,
+          "maximum": 2000,
+          "default": 0
+        },
+        "yMm": {
+          "type": "number",
+          "minimum": -2000,
+          "maximum": 2000,
+          "default": 0
+        },
+        "angleDeg": {
+          "type": "number",
+          "minimum": -36000,
+          "maximum": 36000,
+          "default": 0
+        },
+        "targetId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "targetTrackId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "groupId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "labelOrientation": {
+          "$ref": "#/$defs/orientation"
+        }
+      }
+    },
+    "disc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "diameterMm"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "diameterMm": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 2000
+        },
+        "initialAngleDeg": {
+          "type": "number",
+          "minimum": -36000,
+          "maximum": 36000,
+          "default": 0
+        },
+        "visible": {
+          "type": "boolean",
+          "default": true
+        },
+        "rotation": {
+          "$ref": "#/$defs/rotation"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "substrate": {
+          "enum": [
+            "opaque",
+            "transparent"
+          ],
+          "default": "opaque"
+        },
+        "substrateOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "inkOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "thicknessMm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 100,
+          "default": 0.5
+        },
+        "spacingMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/windowGroup"
+          },
+          "minItems": 0,
+          "maxItems": 30,
+          "default": []
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/track"
+          },
+          "minItems": 0,
+          "maxItems": 20,
+          "default": []
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/window"
+          },
+          "minItems": 0,
+          "maxItems": 30,
+          "default": []
+        }
+      }
+    },
+    "referenceImage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "type",
+        "data",
+        "widthMm",
+        "heightMm"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "xMm": {
+          "type": "number",
+          "minimum": -2000,
+          "maximum": 2000,
+          "default": 0
+        },
+        "yMm": {
+          "type": "number",
+          "minimum": -2000,
+          "maximum": 2000,
+          "default": 0
+        },
+        "type": {
+          "enum": [
+            "image/svg+xml",
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+          ]
+        },
+        "data": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 2800000,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+        },
+        "widthMm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 4000
+        },
+        "heightMm": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 4000
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.6
+        },
+        "visible": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "xMm": {
+          "type": "number",
+          "minimum": -2000,
+          "maximum": 2000,
+          "default": 0
+        },
+        "yMm": {
+          "type": "number",
+          "minimum": -2000,
+          "maximum": 2000,
+          "default": 0
+        },
+        "fill": {
+          "$ref": "#/$defs/color",
+          "default": "#0c6788"
+        },
+        "outline": {
+          "$ref": "#/$defs/color"
+        },
+        "labelOrientation": {
+          "$ref": "#/$defs/orientation"
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "from",
+        "to"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "from": {
+          "$ref": "#/$defs/id"
+        },
+        "to": {
+          "$ref": "#/$defs/id"
+        },
+        "directed": {
+          "type": "boolean",
+          "default": false
+        },
+        "color": {
+          "$ref": "#/$defs/color",
+          "default": "#0c6788"
+        }
+      }
+    },
+    "patternBundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "patterns"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 6
+        },
+        "patterns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pattern"
+          },
+          "minItems": 1,
+          "maxItems": 600
+        }
+      }
+    }
+  }
+}

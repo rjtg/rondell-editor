@@ -1,7 +1,10 @@
 import { fieldLayout, letteringArc } from './arc-label'
 import { stackElevation, trackBands, trackSegments, windowPose } from './assembly'
 import { annularPath, polarPoint } from './geometry'
-import type { Disc, DocumentConfig, InspectionWindow, Pattern, Segment, Track } from './model'
+import { edgeGeometry, nodeRadius } from './graph-geometry'
+import { groupBorders } from './group-borders'
+import { groupLabelPose, labelAngle, windowLabelPose } from './label-orientation'
+import { defaultGraphColor, type Disc, type DocumentConfig, type InspectionWindow, type Pattern, type Segment, type Track } from './model'
 import { horizontalSection, sector, subtract, windowRegion } from './regions'
 import { RotationSystem } from './rotation'
 
@@ -40,7 +43,7 @@ function appendSymbol(group: SVGElement, symbol: Segment['symbol'], size: number
   }
 }
 
-function drawTrack(track: Track, pattern: Pattern, initialAngle: number, ids: string, defs: SVGDefsElement): SVGGElement {
+function drawTrack(track: Track, pattern: Pattern, initialAngle: number, phase: number, ids: string, defs: SVGDefsElement): SVGGElement {
   const group = element('g', { 'data-track': track.id })
   const { inner, outer } = trackBands(track)
   for (const [index, { segment, start, sweep }] of trackSegments(track, pattern).entries()) {
@@ -48,7 +51,7 @@ function drawTrack(track: Track, pattern: Pattern, initialAngle: number, ids: st
     const cell = element('g', { 'data-segment': segment.id })
     cell.append(element('path', { d: path, fill: segment.color }))
     const content = element('g', { 'pointer-events': 'none' })
-    for (const [fieldIndex, mark] of fieldLayout(track, segment, start, sweep, initialAngle).entries()) {
+    for (const [fieldIndex, mark] of fieldLayout(track, segment, start, sweep, initialAngle, phase).entries()) {
       if (mark.field.symbol !== 'none') {
         const point = polarPoint(0, 0, mark.radius, mark.symbolAngle)
         const glyph = element('g', { transform: `translate(${point.x} ${point.y}) rotate(${mark.symbolAngle + (mark.direction < 0 ? 180 : 0)})` })
@@ -76,6 +79,15 @@ function drawTrack(track: Track, pattern: Pattern, initialAngle: number, ids: st
 
 export type AssemblyView = 'assembled' | 'construction' | 'exploded'
 
+function drawLabel(
+  name: string, { x, y, angle }: { x: number; y: number; angle: number }, attrs: Record<string, string | number>,
+): SVGTextElement {
+  const label = element('text', { x, y, transform: `rotate(${angle} ${x} ${y})`,
+    'font-family': 'sans-serif', 'text-anchor': 'middle', 'font-size': 3, fill: '#172732', ...attrs })
+  label.textContent = name
+  return label
+}
+
 function drawDisc(
   disc: Disc, patterns: Map<string, Pattern>, phase: number, defs: SVGDefsElement, size: number, index: number,
   view: AssemblyView = 'assembled', printComponent = false,
@@ -99,20 +111,22 @@ function drawDisc(
   const artwork = element('g', { transform: `rotate(${phase})`, opacity: disc.inkOpacity, 'data-role': 'ink' })
   for (const [trackIndex, track] of disc.tracks.entries()) {
     const pattern = patterns.get(track.patternId)
-    if (pattern) artwork.append(drawTrack(track, pattern, disc.initialAngleDeg, `${index}-${trackIndex}`, defs))
+    if (pattern) artwork.append(drawTrack(track, pattern, disc.initialAngleDeg, phase, `${index}-${trackIndex}`, defs))
   }
   layer.append(artwork)
   const labels = element('g', { opacity: disc.inkOpacity, 'pointer-events': 'none' })
   for (const display of disc.groups) {
-    const group = element('g', { transform: `translate(${display.xMm} ${display.yMm}) rotate(${display.angleDeg})` })
-    group.append(element('rect', {
-      x: -display.widthMm / 2, y: -display.heightMm / 2, width: display.widthMm, height: display.heightMm,
-      rx: 1, fill: 'none', stroke: '#273542', 'stroke-width': 0.5,
+    const frame = element('g', { 'data-group-borders': display.id,
+      transform: `translate(${display.xMm} ${display.yMm}) rotate(${display.angleDeg})` })
+    for (const border of groupBorders(display)) frame.append(element('rect', {
+      x: -border.width / 2, y: -border.height / 2, width: border.width, height: border.height,
+      rx: border.radius, fill: 'none', stroke: border.color, 'stroke-width': border.widthMm,
     }))
-    const label = element('text', { x: 0, y: -display.heightMm / 2 - 1, 'text-anchor': 'middle', 'font-size': 3, fill: '#172732' })
-    label.textContent = display.name
-    group.append(label)
-    labels.append(group)
+    labels.append(frame, drawLabel(display.name, groupLabelPose(display), { 'data-group-label': display.id }))
+  }
+  for (const window of disc.windows) {
+    const pose = windowLabelPose(windowPose(disc, window))
+    if (pose) labels.append(drawLabel(window.name, pose, { 'data-window-label': window.id }))
   }
   layer.append(labels)
   return layer
@@ -164,17 +178,28 @@ function referenceImages(config: DocumentConfig): SVGGElement {
 function referenceGraph(config: DocumentConfig): SVGGElement {
   const group = element('g', { 'data-role': 'reference-graph', 'pointer-events': 'none' })
   const nodes = new Map(config.nodes.map(node => [node.id, node]))
+  const directedPairs = new Set(config.links.filter(link => link.directed).map(link => `${link.from}/${link.to}`))
   for (const link of config.links) {
     const from = nodes.get(link.from)
     const to = nodes.get(link.to)
     if (!from || !to) continue
-    group.append(element('line', { x1: from.xMm, y1: from.yMm, x2: to.xMm, y2: to.yMm, stroke: '#0c6788', 'stroke-width': 0.45 }))
+    const geometry = edgeGeometry(from, to, link.directed ?? false, Boolean(link.directed && directedPairs.has(`${link.to}/${link.from}`)))
+    if (!geometry) continue
+    const { start, end, points } = geometry
+    const color = link.color ?? defaultGraphColor
+    const edge = element('g', { 'data-reference-link': link.id })
+    edge.append(element('line', { x1: start.x, y1: start.y, x2: end.x, y2: end.y, stroke: color, 'stroke-width': 0.45 }))
+    if (points) edge.append(element('polygon', { points: points.map(point => `${point.x},${point.y}`).join(' '), fill: color }))
+    group.append(edge)
   }
   for (const node of config.nodes) {
-    group.append(element('circle', { cx: node.xMm, cy: node.yMm, r: 1.5, fill: '#0c6788' }))
-    const label = element('text', { x: node.xMm + 2.5, y: node.yMm - 2, fill: '#0c5875', 'font-size': 4, 'font-family': 'sans-serif' })
-    label.textContent = node.name
-    group.append(label)
+    const strokeWidth = node.outline ? 0.45 : 0
+    group.append(element('circle', { 'data-reference-node': node.id, cx: node.xMm, cy: node.yMm, r: nodeRadius - strokeWidth / 2,
+      fill: node.fill ?? defaultGraphColor, stroke: node.outline ?? 'none', 'stroke-width': strokeWidth }))
+    const x = node.xMm + 2.5
+    const y = node.yMm - 2
+    group.append(drawLabel(node.name, { x, y, angle: labelAngle(node.labelOrientation ?? 'upright', x, y, 0) },
+      { 'data-node-label': node.id, fill: '#0c5875', 'font-size': 4, 'text-anchor': 'start' }))
   }
   return group
 }
@@ -204,11 +229,7 @@ export function buildExport(config: DocumentConfig, options: ExportOptions): SVG
   })
   const defs = element('defs')
   svg.append(defs)
-  if (options.references) {
-    const group = element('g', { id: 'reference' })
-    group.append(referenceImages(config), referenceGraph(config))
-    svg.append(group)
-  }
+  if (options.references) svg.append(referenceImages(config))
   if (options.artwork) {
     const artwork = element('g', { id: 'printable-content' })
     const rotation = new RotationSystem(config.discs)
@@ -218,6 +239,11 @@ export function buildExport(config: DocumentConfig, options: ExportOptions): SVG
       disc, patterns, component ? disc.initialAngleDeg : rotation.phase(disc.id, step), defs, pageSize, index, 'assembled', Boolean(component),
     )))
     svg.append(artwork)
+  }
+  if (options.references) {
+    const references = element('g', { id: 'reference' })
+    references.append(referenceGraph(config))
+    svg.append(references)
   }
   if (options.cutting) {
     const cuts = element('g', { id: 'cutting-outlines', fill: 'none', stroke: '#c92d80', 'stroke-width': 0.12 })

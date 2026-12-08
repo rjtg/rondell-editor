@@ -8,7 +8,7 @@ import { analysisPanel, visibleStates } from './analysis-ui'
 import { Canvas } from './canvas'
 import { exportDialog } from './export-ui'
 import { button, row } from './forms'
-import { blankDocument, defaultDocument, makeDisc, MAX_STEP, newId, validateDocument, type Disc } from './model'
+import { blankDocument, defaultDocument, makeDisc, MAX_STEP, newId, readPatternBundle, validateDocument, type Disc } from './model'
 import { properties, type Edit, type Selection } from './properties'
 import { readReference, referenceProperties } from './references'
 import { formatFraction, indexedState, RotationSystem } from './rotation'
@@ -29,6 +29,7 @@ root.innerHTML = `
     </select></label>
     <button id="load">Open JSON</button><button id="save">Save JSON</button><button id="svg">Export SVG</button>
     <input id="file" type="file" accept="application/json,.json" hidden>
+    <input id="pattern-file" type="file" accept="application/json,.json" hidden>
     <input id="reference-file" type="file" accept="image/svg+xml,image/png,image/jpeg,image/webp" hidden>
     <label class="toggle"><input id="autosave" type="checkbox"> Autosave</label>
     <button id="undo">Undo</button><button id="redo">Redo</button>
@@ -69,6 +70,10 @@ root.innerHTML = `
     <h2>Properties</h2>
     <div id="properties"></div>
   </aside>
+  <details id="sequence-workspace" class="sequence-workspace" open hidden>
+    <summary>Sequence editor</summary>
+    <div id="sequence-controls"></div>
+  </details>
 </main>
 <section class="analysis" aria-label="Simulation analysis"><h2>Simulation analysis</h2><p id="period"></p><div id="analysis"></div></section>
 <p id="status" role="status" aria-live="polite"></p>`
@@ -138,13 +143,25 @@ function choose(layer: string, track?: string, segment?: string): void {
     selection.window = undefined
     selection.group = undefined
   }
-  Object.assign(selection, { layer, track, segment })
+  Object.assign(selection, {
+    layer,
+    track: track ?? (changedLayer ? undefined : selection.track),
+    segment: segment ?? (changedLayer || (track && track !== selection.track) ? undefined : selection.segment),
+  })
   if (isolate && isolate !== layer) isolate = layer || undefined
   refresh(true)
   if (changedLayer) get('properties').parentElement?.scrollTo({ top: 0 })
 }
 
 const canvas = new Canvas(get('preview'), edit, choose, stop, renderPose)
+
+function openSequence(): void {
+  const workspace = get<HTMLDetailsElement>('sequence-workspace')
+  workspace.open = true
+  const active = workspace.querySelector<HTMLInputElement>('.segment-cell.active input[type="text"]')
+  active?.scrollIntoView({ block: 'center', inline: 'nearest' })
+  active?.focus({ preventScroll: true })
+}
 const analysis = analysisPanel(get('analysis'), () => store.document, download, placement => edit(next => applyPlacement(next, placement), true))
 let rotation = new RotationSystem(store.document.discs)
 let prepared = prepareWindows(store.document)
@@ -178,9 +195,12 @@ function refresh(structural = false): void {
     : 'All layers are stationary.'
   if (structural) {
     renderLayers()
-    const panels = properties(config, selection, edit, () => refresh(true), () => store.document)
+    const { panels, sequence } = properties(config, selection, edit, () => refresh(true), () => store.document,
+      openSequence, () => canvas.highlightSegment(), () => get<HTMLInputElement>('pattern-file').click())
     if (!selection.layer) panels.push(...referenceProperties(config, edit, () => get<HTMLInputElement>('reference-file').click()))
     get('properties').replaceChildren(...panels)
+    get('sequence-workspace').hidden = !sequence
+    get('sequence-controls').replaceChildren(...(sequence ? [sequence] : []))
   } else {
     for (const layer of get('layers').querySelectorAll<HTMLButtonElement>('[data-layer-id]')) {
       const disc = config.discs.find(item => item.id === layer.dataset.layerId)
@@ -439,6 +459,27 @@ get<HTMLInputElement>('file').onchange = async event => {
     status('Document opened.')
   } catch (error) {
     status(error instanceof Error ? error.message : 'Invalid JSON document')
+  }
+}
+
+get<HTMLInputElement>('pattern-file').onchange = async event => {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  input.value = ''
+  const revision = documentRevision
+  try {
+    const patterns = readPatternBundle(JSON.parse(await file.text()))
+    if (revision !== documentRevision) throw new Error('The document changed while the file was opening. Import the file again.')
+    const existing = new Set(store.document.patterns.map(pattern => pattern.id))
+    const duplicate = patterns.find(pattern => existing.has(pattern.id))
+    if (duplicate) throw new Error(`Pattern ID "${duplicate.id}" already exists. Rename it in the bundle and try again.`)
+    if (existing.size + patterns.length > 600) throw new Error('The imported patterns would exceed the 600-pattern limit.')
+    selection.pattern = patterns[0].id
+    selection.segment = undefined
+    edit(next => next.patterns.push(...patterns), true)
+  } catch (error) {
+    status(error instanceof Error ? error.message : 'Invalid pattern bundle')
   }
 }
 

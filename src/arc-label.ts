@@ -1,14 +1,12 @@
 import { displayFields, fieldText } from './assembly'
-import { normalizeAngle, polarPoint } from './geometry'
+import { polarPoint } from './geometry'
+import { curvedLabelDirection } from './label-orientation'
 import type { Segment, Track } from './model'
 
 const radians = Math.PI / 180
 
-export function letteringDirection(track: Track, center: number, initialAngle: number): 1 | -1 {
-  // Along the counterclockwise tangent, glyph tops point toward the disc center.
-  if (track.labelOrientation === 'outward') return -1
-  const bearing = normalizeAngle(center + initialAngle)
-  return track.labelOrientation === 'upright' && bearing > 90 && bearing < 270 ? -1 : 1
+export function letteringDirection(track: Track, center: number, initialAngle: number, phase = initialAngle): 1 | -1 {
+  return curvedLabelDirection(track.labelOrientation, center, initialAngle, phase)
 }
 
 export function letteringArc(radius: number, start: number, sweep: number, direction: 1 | -1): string {
@@ -22,10 +20,10 @@ export function letteringArc(radius: number, start: number, sweep: number, direc
   return `M ${p.x} ${p.y} ${sweep >= 360 - 1e-9 ? `${arc(180, 0)} ${arc(360, 0)}` : arc(sweep, sweep > 180 ? 1 : 0)}`
 }
 
-export function fieldLayout(track: Track, segment: Segment, start: number, sweep: number, initialAngle: number) {
+export function fieldLayout(track: Track, segment: Segment, start: number, sweep: number, initialAngle: number, phase = initialAngle) {
   const fields = displayFields(segment)
   const center = start + sweep / 2
-  const direction = letteringDirection(track, center, initialAngle)
+  const direction = letteringDirection(track, center, initialAngle, phase)
   const available = Math.min(track.widthMm, track.radiusMm * radians * Math.min(sweep, 180))
   const line = Math.min(7, available * 0.8 / Math.max(1, fields.length))
   return fields.map((field, index) => {
@@ -33,7 +31,9 @@ export function fieldLayout(track: Track, segment: Segment, start: number, sweep
     const hasSymbol = field.symbol !== 'none'
     const y = (index - (fields.length - 1) / 2) * line
     // From outside the disc, outward-facing rows read from inner to outer radius.
-    const radius = track.radiusMm + (track.labelOrientation === 'outward' ? y : -y)
+    const radius = track.radiusMm + (
+      track.labelOrientation === 'outward' || (track.labelOrientation === 'upright' && direction < 0) ? y : -y
+    )
     const span = Math.min(available, radius * sweep * radians)
     const fontSize = Math.min(line * 0.75, span * 0.65 / Math.max(1, text.length * 0.65))
     const textWidth = Math.max(1e-6, fontSize * text.length * 0.65)

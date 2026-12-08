@@ -74,6 +74,18 @@ export class Canvas {
     this.draw()
   }
 
+  highlightSegment(): void {
+    if (!this.svg || !this.context) return
+    const { config, selection } = this.context
+    this.svg.querySelector('[data-active-segment]')?.removeAttribute('data-active-segment')
+    if (!selection.segment) return
+    const track = selection.track ?? config.discs.find(disc => disc.id === selection.layer)?.tracks[0]?.id
+    if (!track) return
+    this.svg.querySelector(
+      `[data-layer="${selection.layer}"] [data-track="${track}"] [data-segment="${selection.segment}"]`,
+    )?.setAttribute('data-active-segment', '')
+  }
+
   private point(event: PointerEvent | WheelEvent): Point {
     const screen = this.svg?.getScreenCTM()
     if (!screen) return { x: 0, y: 0 }
@@ -255,6 +267,7 @@ export class Canvas {
     if (mode !== 'exploded' && disc && (isolate ? isolate === disc.id : disc.visible)) this.drawHandles(svg, disc, selection, size / 105, rotation.phase(disc.id, config.currentStep))
     this.svg = svg
     this.host.replaceChildren(svg)
+    this.highlightSegment()
     if (this.drag?.handle && draft) this.previewPose(config, rotation)
   }
 
