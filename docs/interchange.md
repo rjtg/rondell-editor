@@ -74,6 +74,15 @@ For consecutive values and optional colors, author one object per position. Repe
 
 A track has `id`*, `name`*, `patternId`*, `radiusMm`*, `widthMm`*, `startDeg` (default 0), `stroke` (lettering color, default `#273542`) and `labelOrientation` (default `"follow"`). The track extends by half its width on either side of the center radius and must fit the disc. Several tracks can share a pattern.
 
+Optional `labelPlacement` and `labelFont` objects set how that track prints. If omitted, the appearance stays segment-centered and automatically sized.
+
+| Property | Mode and fields |
+| --- | --- |
+| `labelPlacement` | `{"mode":"segment"}` places one label block at each sector center. `{"mode":"grid","count":24,"phaseDeg":-10}` spaces labels at `360 / count` degrees. `count` is an integer from 1 to 360 (default 12). `phaseDeg` is measured clockwise from the track's `startDeg`, within ±36,000° (default 0). Shifting by a full pitch gives the same positions. |
+| `labelFont` | `{"mode":"auto"}` fits text and symbols to the allotted space. `{"mode":"fixed","sizeMm":3.2}` sets the SVG em size in millimeters, from 0.2 to 50 (default 3). The glyph height varies by character and font. Extra rows and symbols scale with the chosen em size, even if they exceed the available space. |
+
+At a grid position exactly on a boundary, the clockwise sector supplies the content. The zero-angle seam repeats that rule, and grid positions in unfilled gaps print nothing. Printed copies leave the underlying colors, data segments, and rotation intact. Window simulation reports a field once when several copies of that field in the same sector are readable. The fixed-size SVG text retains its chosen size. Very long text that exceeds a full circumference can be clipped by the text path, and print size assumes 1:1 output.
+
 ## Window groups and windows
 
 A display group has `id`*, `name`*, `widthMm`*, `heightMm`*, `xMm`, `yMm`, `angleDeg` (all three default 0), and `labelOrientation` (default `"follow"`). Its optional `borders` list contains one to four entries ordered from the outer edge inward. Each entry has `color`* and `widthMm`* (0.01–100). The gap between stroke edges is `borderSpacingMm` (default 0.6). The combined strokes and gaps must fit inside half of the shorter group dimension. Omission of `borders` preserves the legacy centered 0.5 mm outline in `#273542`. All group artwork is masked at the physical apertures.

@@ -3,6 +3,8 @@ import { RotationSystem } from './rotation'
 export const labelOrientations = ['follow', 'upright', 'outward', 'inward'] as const
 export type LabelOrientation = typeof labelOrientations[number]
 export type TrackLabelOrientation = LabelOrientation | 'upright-initial'
+export type TrackLabelPlacement = { mode: 'segment' } | { mode: 'grid'; count: number; phaseDeg: number }
+export type TrackFontSize = { mode: 'auto' } | { mode: 'fixed'; sizeMm: number }
 
 interface LabelSettings {
   labelOrientation?: LabelOrientation
@@ -35,6 +37,8 @@ export interface Track {
   stroke: string
   patternId: string
   labelOrientation: TrackLabelOrientation
+  labelPlacement?: TrackLabelPlacement
+  labelFont?: TrackFontSize
 }
 
 export interface Pattern {
@@ -142,6 +146,9 @@ export const MAX_STEP = Number.MAX_SAFE_INTEGER
 export const MAX_MANUAL_ANGLE = 1_000_000_000
 export const MAX_RATIO_TERM = 1_000_000
 export const MAX_SEGMENTS = 360
+export const MAX_LABEL_POSITIONS = 360
+export const DEFAULT_GRID_POSITIONS = 12
+export const DEFAULT_LABEL_FONT_MM = 3
 export const symbols = ['none', 'circle', 'square', 'triangle', 'diamond'] as const
 const palette = ['#d7e6ea', '#b9d1c5', '#f4d5a5', '#dacde6', '#eabfb0']
 
@@ -319,7 +326,7 @@ function parseLabel(raw: Record<string, unknown>, kind: string): LabelSettings {
 
 function parseTrack(raw: Record<string, unknown>, discRadius: number, patternId: string, version: number): Track {
   if (version === 6) {
-    properties(raw, 'id name radiusMm widthMm startDeg stroke patternId labelOrientation')
+    properties(raw, 'id name radiusMm widthMm startDeg stroke patternId labelOrientation labelPlacement labelFont')
     raw = { startDeg: 0, stroke: '#273542', ...raw }
   }
   const radiusMm = number(raw.radiusMm, 0.01, discRadius - 0.005, 'Track radius')
@@ -329,6 +336,37 @@ function parseTrack(raw: Record<string, unknown>, discRadius: number, patternId:
   return {
     id: id(raw.id), name: string(raw.name, 1, 80, 'track name'), radiusMm, widthMm, labelOrientation,
     startDeg: number(raw.startDeg, -36000, 36000, 'Track start angle'), stroke: color(raw.stroke, 'Track lettering color'), patternId,
+    labelPlacement: raw.labelPlacement === undefined ? undefined : parseLabelPlacement(raw.labelPlacement),
+    labelFont: raw.labelFont === undefined ? undefined : parseLabelFont(raw.labelFont),
+  }
+}
+
+function parseLabelPlacement(value: unknown): TrackLabelPlacement {
+  const raw = record(value, 'labelPlacement')
+  if (raw.mode === 'segment') {
+    properties(raw, 'mode')
+    return { mode: raw.mode }
+  }
+  if (raw.mode !== 'grid') throw new Error('Invalid labelPlacement mode')
+  properties(raw, 'mode count phaseDeg')
+  return {
+    mode: raw.mode,
+    count: number(raw.count === undefined ? DEFAULT_GRID_POSITIONS : raw.count, 1, MAX_LABEL_POSITIONS, 'Label grid position count', true),
+    phaseDeg: number(raw.phaseDeg === undefined ? 0 : raw.phaseDeg, -36000, 36000, 'Label grid phase'),
+  }
+}
+
+function parseLabelFont(value: unknown): TrackFontSize {
+  const raw = record(value, 'labelFont')
+  if (raw.mode === 'auto') {
+    properties(raw, 'mode')
+    return { mode: raw.mode }
+  }
+  if (raw.mode !== 'fixed') throw new Error('Invalid labelFont mode')
+  properties(raw, 'mode sizeMm')
+  return {
+    mode: raw.mode,
+    sizeMm: number(raw.sizeMm === undefined ? DEFAULT_LABEL_FONT_MM : raw.sizeMm, 0.2, 50, 'Track font size'),
   }
 }
 
