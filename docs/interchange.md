@@ -9,7 +9,7 @@ Rondell Editor saves complete designs as JSON. New files use `"schemaVersion": 6
 
 Choose stable IDs, build patterns first, assign them to tracks using `patternId`, then add the remaining layers and objects. Validate the JSON against the schema and open it in the editor. The importer also validates reference integrity, uniqueness of IDs, rotation cycles, and dimensions relative to the design. Errors identify the affected collection, item, or field. If validation fails, the open design stays intact.
 
-An asterisk (*) marks a required property. Other properties can be omitted. Defaults below apply to version 6. The editor expands authoring defaults on save and omits optional settings whose absence has meaning, such as a hidden window label. Colors are strings in `#RRGGBB` format.
+An asterisk (*) marks a required property. Other properties can be omitted. Defaults below apply to version 6. The editor expands authoring defaults on save. Colors are strings in `#RRGGBB` format.
 
 ## Coordinates and references
 
@@ -78,7 +78,9 @@ A track has `id`*, `name`*, `patternId`*, `radiusMm`*, `widthMm`*, `startDeg` (d
 
 A display group has `id`*, `name`*, `widthMm`*, `heightMm`*, `xMm`, `yMm`, `angleDeg` (all three default 0), and `labelOrientation` (default `"follow"`). Its optional `borders` list contains one to four entries ordered from the outer edge inward. Each entry has `color`* and `widthMm`* (0.01–100). The gap between stroke edges is `borderSpacingMm` (default 0.6). The combined strokes and gaps must fit inside half of the shorter group dimension. Omission of `borders` preserves the legacy centered 0.5 mm outline in `#273542`. All group artwork is masked at the physical apertures.
 
-A window has `id`*, `name`*, `shape`*, `xMm`, `yMm`, and `angleDeg` (all three default 0). `groupId` links to a group on the same stationary disc. Its coordinates are then local to that group. `targetId` refers to another disc, and `targetTrackId` refers to a track on that disc. Omit those references to inspect the actual stack. Targeting supplies diagnostic intent and leaves visibility up to the physical layers. Set `labelOrientation` to print the window name. The name is hidden when that setting is omitted.
+A window has `id`*, `name`*, `shape`*, `xMm`, `yMm`, and `angleDeg` (all three default 0). `groupId` links to a group on the same stationary disc. Its coordinates are then local to that group. `targetId` refers to another disc, and `targetTrackId` refers to a track on that disc. Omit those references to inspect the actual stack. Targeting supplies diagnostic intent and leaves visibility up to the physical layers. Window `labelOrientation` defaults to `"follow"`.
+
+Windows, display groups, and reference nodes each accept an optional boolean `showLabel`. It defaults to `true`, including in older files that omit it. Set it to `false` to omit the name from preview and print artwork while retaining the internal name, orientation, and object styling. A window's aperture still shows the underlying values, and its name is still used in simulation readouts. To keep a window name hidden in a file that previously omitted `labelOrientation`, set `"showLabel": false`.
 
 | `shape.kind`* | Required shape properties |
 | --- | --- |

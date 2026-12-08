@@ -35,13 +35,14 @@ function placedLabel(
 }
 
 export function groupLabelPose(group: WindowGroup) {
+  if (group.showLabel === false) return undefined
   if (!group.labelOrientation) return placedLabel(group, 0, -group.heightMm / 2 - 1, 'follow')
   return exteriorLabel(group, group.labelOrientation, group.heightMm / 2, 0)
 }
 
 export function windowLabelPose(window: InspectionWindow) {
-  const { shape, labelOrientation } = window
-  if (!labelOrientation) return undefined
+  if (window.showLabel === false) return undefined
+  const { shape, labelOrientation = 'follow' } = window
   if (shape.kind === 'sector') return exteriorLabel(window, labelOrientation, shape.outerMm, shape.sweepDeg / 2)
   return exteriorLabel(window, labelOrientation, shape.kind === 'circle' ? shape.radiusMm : shape.heightMm / 2, 0)
 }
@@ -69,7 +70,7 @@ function exteriorLabel(
   return atGap(1 + Math.hypot(halfWidth, labelHeight / 2 - labelCenterShift))
 }
 
-export function labelInkBounds(name: string, { x, y, angle }: ReturnType<typeof groupLabelPose>) {
+export function labelInkBounds(name: string, { x, y, angle }: ReturnType<typeof placedLabel>) {
   const offset = rotatePoint(0, labelCenterShift, angle)
   return { xMm: x + offset.x, yMm: y + offset.y, angleDeg: angle, widthMm: estimatedWidth(name), heightMm: labelHeight }
 }

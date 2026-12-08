@@ -45,9 +45,10 @@ export function prepareWindows(
       ...track, ...trackBands(track), slices: trackSegments(track, patterns.get(track.patternId)!),
     }))
     const coverage = subtract(border, ...holes)
-    const textInk = (name: string, { x, y, angle }: ReturnType<typeof groupLabelPose>) => {
-      const bounds = labelInkBounds(name, { x, y, angle })
-      return rectangleRegion(bounds.xMm, bounds.yMm, bounds.angleDeg, bounds.widthMm, bounds.heightMm)
+    const textInk = (name: string, pose: ReturnType<typeof groupLabelPose>) => {
+      if (!pose) return []
+      const bounds = labelInkBounds(name, pose)
+      return [rectangleRegion(bounds.xMm, bounds.yMm, bounds.angleDeg, bounds.widthMm, bounds.heightMm)]
     }
     const printed = disc.id === selection?.ownerId ? [] : [
       ...disc.groups.flatMap(group => [
@@ -58,12 +59,9 @@ export function prepareWindows(
           const outer = rect(half)
           return border.width > 2 * half && border.height > 2 * half ? subtract(outer, rect(-half)) : outer
         }),
-        textInk(group.name, groupLabelPose(group)),
+        ...textInk(group.name, groupLabelPose(group)),
       ]),
-      ...windows.flatMap(window => {
-        const label = windowLabelPose(window)
-        return label ? [textInk(window.name, label)] : []
-      }),
+      ...windows.flatMap(window => textInk(window.name, windowLabelPose(window))),
     ]
     const outlineInk = printed.map(ink => intersect(coverage, ink))
     return { disc, border, windows, holes, coverage, tracks, outlineInk }

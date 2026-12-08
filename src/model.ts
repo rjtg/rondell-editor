@@ -4,6 +4,11 @@ export const labelOrientations = ['follow', 'upright', 'outward', 'inward'] as c
 export type LabelOrientation = typeof labelOrientations[number]
 export type TrackLabelOrientation = LabelOrientation | 'upright-initial'
 
+interface LabelSettings {
+  labelOrientation?: LabelOrientation
+  showLabel?: boolean
+}
+
 export interface DisplayField {
   id: string
   label: string
@@ -39,7 +44,7 @@ export interface Pattern {
   segments: Segment[]
 }
 
-export interface WindowGroup {
+export interface WindowGroup extends LabelSettings {
   id: string
   name: string
   xMm: number
@@ -47,7 +52,6 @@ export interface WindowGroup {
   angleDeg: number
   widthMm: number
   heightMm: number
-  labelOrientation?: LabelOrientation
   borders?: GroupBorder[]
   borderSpacingMm?: number
 }
@@ -56,7 +60,7 @@ export interface GroupBorder { color: string; widthMm: number }
 export const defaultGroupBorder: GroupBorder = { color: '#273542', widthMm: 0.5 }
 export const defaultBorderSpacingMm = 0.6
 
-export interface InspectionWindow {
+export interface InspectionWindow extends LabelSettings {
   id: string
   name: string
   targetId?: string
@@ -65,7 +69,6 @@ export interface InspectionWindow {
   xMm: number
   yMm: number
   angleDeg: number
-  labelOrientation?: LabelOrientation
   shape:
     | { kind: 'rectangle'; widthMm: number; heightMm: number }
     | { kind: 'circle'; radiusMm: number }
@@ -114,9 +117,8 @@ export interface ReferenceImage {
 }
 
 export const defaultGraphColor = '#0c6788'
-export interface ReferenceNode {
+export interface ReferenceNode extends LabelSettings {
   id: string; name: string; xMm: number; yMm: number
-  labelOrientation?: LabelOrientation
   fill?: string
   outline?: string
 }
@@ -308,6 +310,13 @@ function orientation(raw: unknown, label: string): LabelOrientation | undefined 
   return mode
 }
 
+function parseLabel(raw: Record<string, unknown>, kind: string): LabelSettings {
+  return {
+    labelOrientation: orientation(raw.labelOrientation, kind),
+    showLabel: raw.showLabel === undefined ? undefined : boolean(raw.showLabel, `${kind} showLabel`),
+  }
+}
+
 function parseTrack(raw: Record<string, unknown>, discRadius: number, patternId: string, version: number): Track {
   if (version === 6) {
     properties(raw, 'id name radiusMm widthMm startDeg stroke patternId labelOrientation')
@@ -325,7 +334,7 @@ function parseTrack(raw: Record<string, unknown>, discRadius: number, patternId:
 
 function parseWindow(raw: Record<string, unknown>, size: number, concise: boolean): InspectionWindow {
   if (concise) {
-    properties(raw, 'id name targetId targetTrackId groupId xMm yMm angleDeg shape labelOrientation')
+    properties(raw, 'id name targetId targetTrackId groupId xMm yMm angleDeg shape labelOrientation showLabel')
     raw = { xMm: 0, yMm: 0, angleDeg: 0, ...raw }
   }
   const shape = record(raw.shape, 'window shape')
@@ -361,13 +370,13 @@ function parseWindow(raw: Record<string, unknown>, size: number, concise: boolea
     groupId: raw.groupId == null ? undefined : id(raw.groupId),
     xMm: number(raw.xMm, -size, size, 'Window X'), yMm: number(raw.yMm, -size, size, 'Window Y'),
     angleDeg: number(raw.angleDeg, -36000, 36000, 'Window angle'), shape: parsed,
-    labelOrientation: orientation(raw.labelOrientation, 'window'),
+    ...parseLabel(raw, 'window'),
   }
 }
 
 function parseGroup(raw: Record<string, unknown>, size: number, concise: boolean): WindowGroup {
   if (concise) {
-    properties(raw, 'id name xMm yMm angleDeg widthMm heightMm labelOrientation borders borderSpacingMm')
+    properties(raw, 'id name xMm yMm angleDeg widthMm heightMm labelOrientation showLabel borders borderSpacingMm')
     raw = { xMm: 0, yMm: 0, angleDeg: 0, ...raw }
   }
   const widthMm = number(raw.widthMm, 0.01, size * 2, 'Group width')
@@ -392,7 +401,7 @@ function parseGroup(raw: Record<string, unknown>, size: number, concise: boolean
   return {
     id: id(raw.id), name: string(raw.name, 1, 80, 'group name'), ...coordinates(raw, size),
     angleDeg: number(raw.angleDeg, -36000, 36000, 'Group angle'), widthMm, heightMm, borders, borderSpacingMm,
-    labelOrientation: orientation(raw.labelOrientation, 'group'),
+    ...parseLabel(raw, 'group'),
   }
 }
 
@@ -551,14 +560,14 @@ export function validateDocument(raw: unknown): DocumentConfig {
   const references = list(legacy ? [] : data.references, 0, 8, 'reference images', item => parseImage(item, size, concise))
   const nodes = list(legacy ? [] : data.nodes, 0, 100, 'reference nodes', node => {
     if (concise) {
-      properties(node, 'id name xMm yMm fill outline labelOrientation')
+      properties(node, 'id name xMm yMm fill outline labelOrientation showLabel')
       node = { xMm: 0, yMm: 0, ...node }
     }
     return {
       id: id(node.id), name: string(node.name, 1, 80, 'node name'), ...coordinates(node, size),
       fill: node.fill === undefined ? undefined : color(node.fill, 'Node fill'),
       outline: node.outline === undefined ? undefined : color(node.outline, 'Node outline'),
-      labelOrientation: orientation(node.labelOrientation, 'node'),
+      ...parseLabel(node, 'node'),
     }
   })
   const links = list(legacy ? [] : data.links, 0, 200, 'reference links', link => {

@@ -5,6 +5,7 @@ import minimal from '../public/interchange/minimal.json'
 import patterns from '../public/interchange/patterns.json'
 import schema from '../public/interchange/v6.schema.json'
 import { examples } from './examples'
+import { groupLabelPose, windowLabelPose } from './label-orientation'
 import { defaultDocument, readPatternBundle, validateDocument } from './model'
 
 const ajv = new Ajv2020({ allErrors: true, strictRequired: false, strictTypes: false })
@@ -56,7 +57,7 @@ describe('published JSON interchange format', () => {
     expect(() => validateDocument(plain(invalid))).toThrow('track "track-b": missing pattern "missing"')
   })
 
-  it('preserves the appearance of version 5 documents while graduating to version 6', () => {
+  it('preserves version 5 track and styling settings while migrating to version 6', () => {
     const config = validateDocument(assembly)
     config.discs[0].tracks[0].labelOrientation = 'upright'
     config.discs[2].groups[0].borders = undefined
@@ -68,7 +69,27 @@ describe('published JSON interchange format', () => {
     expect(migrated.discs[0].tracks[0].labelOrientation).toBe('upright-initial')
     expect(migrated.discs[2].groups[0].borders).toBeUndefined()
     expect(migrated.discs[2].windows[0].labelOrientation).toBeUndefined()
+    expect(windowLabelPose(migrated.discs[2].windows[0])).toBeDefined()
+    expect(groupLabelPose(migrated.discs[2].groups[0])).toBeDefined()
     expect(migrated.nodes[0].fill).toBeUndefined()
     expect(migrated.links[0].directed).toBeUndefined()
+  })
+
+  it('round-trips explicit visibility independently from names and orientation', () => {
+    const config = validateDocument(assembly)
+    config.discs[2].groups[0].showLabel = false
+    config.discs[2].windows[0].showLabel = true
+    config.nodes[0].showLabel = false
+    const raw = plain(config)
+    expect(check(raw)).toBe(true)
+    const reopened = validateDocument(raw)
+    expect(reopened).toEqual(config)
+    expect(groupLabelPose(reopened.discs[2].groups[0])).toBeUndefined()
+    expect(windowLabelPose(reopened.discs[2].windows[0])).toBeDefined()
+    expect(windowLabelPose(reopened.discs[2].windows[1])).toBeUndefined()
+
+    raw.discs[2].windows[0].showLabel = 'false'
+    expect(check(raw)).toBe(false)
+    expect(() => validateDocument(raw)).toThrow('Invalid window showLabel')
   })
 })

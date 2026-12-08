@@ -37,8 +37,12 @@ describe('fit to tracks', () => {
     })
     expect(() => fitTrackDiameter(disc, 0, 240)).toThrow('clip Window A')
     expect(fitTrackDiameter(disc, 15, 240)).toBe(180)
+    expect(() => fitTrackDiameter(disc, 12, 240)).toThrow('clip the label of Window A')
+    disc.windows[0].showLabel = false
     disc.groups.push({ id: 'group', name: 'Display A', xMm: 0, yMm: -68, angleDeg: 0, widthMm: 20, heightMm: 34 })
     expect(() => fitTrackDiameter(disc, 12, 240)).toThrow('outline or label')
+    disc.groups[0].showLabel = false
+    expect(fitTrackDiameter(disc, 12, 240)).toBe(174)
   })
 
   it('explicitly warns when a resized target becomes smaller than a linked aperture', () => {

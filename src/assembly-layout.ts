@@ -62,8 +62,9 @@ export function fitTrackDiameter(disc: Disc, edge: number, canvasDiameter: numbe
     const border = groupBorders(group)[0]
     const borderReach = apertureReach({ ...group, shape: { kind: 'rectangle',
       widthMm: border.width + border.widthMm, heightMm: border.height + border.widthMm } })
-    const bounds = labelInkBounds(group.name, groupLabelPose(group))
-    const labelReach = apertureReach({ ...group, ...bounds, shape: { kind: 'rectangle', ...bounds } })
+    const pose = groupLabelPose(group)
+    const bounds = pose && labelInkBounds(group.name, pose)
+    const labelReach = bounds ? apertureReach({ ...group, ...bounds, shape: { kind: 'rectangle', ...bounds } }) : 0
     if (Math.max(borderReach, labelReach) > radius + 1e-9) {
       throw new Error(`The fitted edge would clip the outline or label of ${group.name}. Increase clearance.`)
     }

@@ -1,5 +1,5 @@
 import { assignPose, radialPosition, windowPose } from './assembly'
-import { button, field, group, labelOptions, numeric, row, select } from './forms'
+import { button, field, group, labelOptions, numeric, row, select, toggle } from './forms'
 import { polarPoint } from './geometry'
 import { defaultBorderSpacingMm, defaultGroupBorder, newId, type Disc, type DocumentConfig, type InspectionWindow, type WindowGroup } from './model'
 import type { Selection } from './properties'
@@ -81,6 +81,7 @@ export function windowControls(config: DocumentConfig, disc: Disc, selection: Se
     )
     groups.append(
       field('Display label', selectedGroup.name, value => change(next => { next.name = value }, true)),
+      toggle('Show label', selectedGroup.showLabel !== false, value => change(next => { next.showLabel = value })),
       select('Display label orientation', selectedGroup.labelOrientation ?? 'follow', labelOptions,
         value => change(next => { next.labelOrientation = value })),
       numeric('Group X (mm)', selectedGroup.xMm, value => change(next => { next.xMm = value }, true)),
@@ -131,8 +132,9 @@ export function windowControls(config: DocumentConfig, disc: Disc, selection: Se
   const { shape } = window
   windows.append(
     field('Window name', window.name, value => change(next => { next.name = value }, true)),
-    select('Window label orientation', window.labelOrientation ?? '', [['', 'Hidden'], ...labelOptions],
-      value => change(next => { next.labelOrientation = value || undefined })),
+    toggle('Show label', window.showLabel !== false, value => change(next => { next.showLabel = value })),
+    select('Window label orientation', window.labelOrientation ?? 'follow', labelOptions,
+      value => change(next => { next.labelOrientation = value })),
     select('Group membership', window.groupId ?? '', [['', 'Ungrouped'], ...disc.groups.map(item => [item.id, item.name] as const)], value => {
       selection.group = value || undefined
       change((next, owner) => {
