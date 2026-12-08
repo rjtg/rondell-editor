@@ -160,7 +160,7 @@ export function trackControls(config: DocumentConfig, disc: Disc, selection: Sel
     numeric('Track radius (mm)', track.radiusMm, value => change(next => { next.radiusMm = value })),
     numeric('Track width (mm)', track.widthMm, value => change(next => { next.widthMm = value })),
     numeric('Track start (°)', track.startDeg, value => change(next => { next.startDeg = value })),
-    select('Curved label orientation', track.labelOrientation, [['follow', 'Follow track'], ['upright', 'Upright at initial angle']],
+    select('Curved label orientation', track.labelOrientation, [['follow', 'Follow track'], ['upright', 'Upright at initial angle'], ['outward', 'Outward (printed)']],
       value => change(next => { next.labelOrientation = value })),
     field('Track lettering', track.stroke, value => change(next => { next.stroke = value }), 'color'),
     select('Shared pattern', pattern.id, config.patterns.map(item => [item.id, item.name] as const), value => {

@@ -94,3 +94,29 @@ describe('curved labels and physical settings', () => {
     expect(previous.discs[0].tracks[0].labelOrientation).toBe('follow')
   })
 })
+
+it('lays out outward print independently of the initial angle in all quadrants', () => {
+  const track = { ...makeTrack('a', 100, 'pattern'), labelOrientation: 'outward' as const }
+  const segment = { ...makeSegment('a'), text: 'Field A', fields: [
+    { id: 'b', label: 'Field B', value: '2', symbol: 'triangle' as const },
+  ] }
+  for (const center of [0, 90, 180, 270]) {
+    const sweep = 55
+    const marks = fieldLayout(track, segment, center - sweep / 2, sweep, 0)
+    expect(marks.map(mark => mark.direction)).toEqual([-1, -1])
+    expect(marks[0].radius).toBeLessThan(marks[1].radius)
+    for (const initial of [17, 107, 197, 287, 377]) {
+      expect(fieldLayout(track, segment, center - sweep / 2, sweep, initial)).toEqual(marks)
+    }
+  }
+})
+
+it('preserves outward orientation in JSON and retains the legacy default', () => {
+  const document = defaultDocument()
+  document.discs[0].tracks[0].labelOrientation = 'outward'
+  expect(validateDocument(JSON.parse(JSON.stringify(document)))).toEqual(document)
+  const { labelOrientation: omitted, ...track } = document.discs[0].tracks[0]
+  expect(omitted).toBe('outward')
+  const first = { ...document.discs[0], tracks: [track] }
+  expect(validateDocument({ ...document, discs: [first, ...document.discs.slice(1)] }).discs[0].tracks[0].labelOrientation).toBe('follow')
+})
