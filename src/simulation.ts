@@ -1,8 +1,10 @@
 import { fieldLayout } from './arc-label'
-import { displayFields, fieldText, rotatePoint, trackBands, trackSegments, windowPose } from './assembly'
+import { displayFields, fieldText, trackBands, trackSegments, windowPose } from './assembly'
+import { groupBorders } from './group-borders'
+import { groupLabelPose, labelInkBounds, windowLabelPose } from './label-orientation'
 import { RotationSystem } from './rotation'
 import { MAX_STEP, type Disc, type DocumentConfig, type InspectionWindow, type Track } from './model'
-import { boundariesMeet, couldIntersect, emptyRegion, hasArea, intersect, losesArea, sector, subtract, windowRegion, type Region } from './regions'
+import { boundariesMeet, couldIntersect, emptyRegion, hasArea, intersect, losesArea, rectangleRegion, sector, subtract, windowRegion, type Region } from './regions'
 
 type StateFlag = 'hidden' | 'obstructed' | 'overlap' | 'touching' | 'outside' | 'distant' | 'adjacent-track' | 'blended' | 'partial' | 'ambiguous' | 'unreadable' | 'group-fit'
 export interface WindowState {
@@ -43,18 +45,27 @@ export function prepareWindows(
       ...track, ...trackBands(track), slices: trackSegments(track, patterns.get(track.patternId)!),
     }))
     const coverage = subtract(border, ...holes)
-    const outlineInk = (disc.id === selection?.ownerId ? [] : disc.groups).flatMap(group => {
-      const rect = (widthMm: number, heightMm: number, shift = 0) => {
-        const point = rotatePoint(0, shift, group.angleDeg)
-        return windowRegion({
-          id: group.id, name: group.name, xMm: group.xMm + point.x, yMm: group.yMm + point.y, angleDeg: group.angleDeg,
-          shape: { kind: 'rectangle', widthMm, heightMm },
-        })
-      }
-      const outer = rect(group.widthMm + 0.5, group.heightMm + 0.5)
-      const inner = rect(Math.max(0.001, group.widthMm - 0.5), Math.max(0.001, group.heightMm - 0.5))
-      return [intersect(coverage, subtract(outer, inner)), intersect(coverage, rect(group.name.length * 1.9, 3.5, -group.heightMm / 2 - 2))]
-    })
+    const textInk = (name: string, { x, y, angle }: ReturnType<typeof groupLabelPose>) => {
+      const bounds = labelInkBounds(name, { x, y, angle })
+      return rectangleRegion(bounds.xMm, bounds.yMm, bounds.angleDeg, bounds.widthMm, bounds.heightMm)
+    }
+    const printed = disc.id === selection?.ownerId ? [] : [
+      ...disc.groups.flatMap(group => [
+        ...groupBorders(group).map(border => {
+          const rect = (offset: number) => rectangleRegion(group.xMm, group.yMm, group.angleDeg,
+            border.width + 2 * offset, border.height + 2 * offset, Math.max(0, border.radius + offset))
+          const half = border.widthMm / 2
+          const outer = rect(half)
+          return border.width > 2 * half && border.height > 2 * half ? subtract(outer, rect(-half)) : outer
+        }),
+        textInk(group.name, groupLabelPose(group)),
+      ]),
+      ...windows.flatMap(window => {
+        const label = windowLabelPose(window)
+        return label ? [textInk(window.name, label)] : []
+      }),
+    ]
+    const outlineInk = printed.map(ink => intersect(coverage, ink))
     return { disc, border, windows, holes, coverage, tracks, outlineInk }
   })
   const frontFirst = [...layers].reverse().filter(layer => layer.disc.visible && layer.disc.opacity > 0)
@@ -146,7 +157,7 @@ function inspectWindow(
           const fields = displayFields(slice.segment)
           const labels = fields.map(field => [fieldText(field), field.symbol === 'none' ? '' : field.symbol].filter(Boolean).join(' · '))
           seen.push({ key: `${trackKey}/${slice.segment.id}`, label: labels.join(' / ') || slice.label })
-          for (const [index, mark] of fieldLayout(track, slice.segment, slice.start, slice.sweep, disc.initialAngleDeg).entries()) {
+          for (const [index, mark] of fieldLayout(track, slice.segment, slice.start, slice.sweep, disc.initialAngleDeg, phase).entries()) {
             const readableMark = mark.legible && mark.boxes.every(box => {
               const bounds = sector(box.inner, box.outer, box.start + phase, box.sweep)
               return !losesArea(bounds, intersect(bounds, exposed))

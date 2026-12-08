@@ -66,3 +66,6 @@ export function row(...children: HTMLElement[]): HTMLDivElement {
   node.append(...children)
   return node
 }
+export const labelOptions = [
+  ['follow', 'Follow object'], ['upright', 'Upright'], ['outward', 'Outward (printed)'], ['inward', 'Inward (printed)'],
+] as const

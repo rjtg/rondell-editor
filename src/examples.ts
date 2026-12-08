@@ -1,6 +1,7 @@
 import { radialLayout } from './radial-layout'
 import { polarPoint } from './geometry'
-import { blankDocument, independentRotation, makeDisc, makePattern, makeTrack, type Disc, type DocumentConfig, type WindowGroup } from './model'
+import { blankDocument, independentRotation, makeDisc, makePattern, makeTrack, validateDocument, type Disc, type DocumentConfig, type WindowGroup } from './model'
+import styled from '../public/interchange/assembly.json'
 
 function assemblyDocument(): DocumentConfig {
   return { ...blankDocument(), canvasDiameterMm: 240 }
@@ -170,7 +171,7 @@ function trackWorkshop() {
   for (const [index, band] of radialLayout(4, 20, 100, 0, disc.diameterMm / 2).entries()) {
     const instance = track(disc, String.fromCharCode(97 + index), band.radiusMm, sequence.id, band.widthMm)
     instance.startDeg = [-30, -10, 0, 10][index]
-    instance.labelOrientation = 'upright'
+    instance.labelOrientation = 'upright-initial'
   }
   return config
 }
@@ -183,4 +184,5 @@ export const examples = [
   { id: 'indexed', label: '5. Indexed sheets', make: indexed },
   { id: 'placement', label: '6. Placement comparison', make: placement },
   { id: 'tracks', label: '7. Track layout and editing', make: trackWorkshop },
+  { id: 'styled', label: '8. Label, border, and graph styling', make: () => validateDocument(styled) },
 ] as const

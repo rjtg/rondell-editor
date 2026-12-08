@@ -1,4 +1,4 @@
-import { button, field, group, numeric, row, select, toggle } from './forms'
+import { button, field, group, labelOptions, numeric, row, select, toggle } from './forms'
 import { makePattern, makeSegment, makeTrack, MAX_SEGMENTS, newId, symbols, type Disc, type DocumentConfig, type Pattern, type Segment, type Track } from './model'
 import { segmentBand } from './segment-band'
 import { segmentValue } from './segment-sequence'
@@ -9,7 +9,7 @@ import type { Edit, Selection } from './properties'
 
 type PatternEdit = (change: (draft: Pattern) => void, structural?: boolean, colors?: string[]) => void
 
-function patternEditor(config: DocumentConfig, original: Pattern, selection: Selection, edit: Edit): HTMLElement[] {
+function patternEditor(config: DocumentConfig, original: Pattern, selection: Selection, edit: Edit, selectionChanged: () => void) {
   const pattern = structuredClone(original)
   const detail = document.createElement('div')
   const active = () => pattern.segments.find(segment => segment.id === selection.segment)?.id ?? pattern.segments[0].id
@@ -31,6 +31,7 @@ function patternEditor(config: DocumentConfig, original: Pattern, selection: Sel
     selection.segment = id
     band.sync(pattern.segments, active())
     renderDetail()
+    selectionChanged()
   }
   const band = segmentBand(pattern.segments, active(),
     [...config.recentColors, ...config.patterns.flatMap(item => item.segments.map(segment => segment.color))],
@@ -50,10 +51,12 @@ function patternEditor(config: DocumentConfig, original: Pattern, selection: Sel
   const sharing = document.createElement('p')
   sharing.className = 'hint'
   sharing.textContent = instances.length ? `Edits affect ${instances.join(', ')}.` : 'This pattern is available in the library.'
-  return [sharing, band.panel, detail]
+  return { sharing, sequence: band.panel, detail }
 }
 
-export function patternLibrary(config: DocumentConfig, selection: Selection, edit: Edit, refresh: () => void): HTMLElement {
+export function patternLibrary(config: DocumentConfig, selection: Selection, edit: Edit, refresh: () => void, importPatterns: () => void): {
+  panel: HTMLElement; sequence?: HTMLElement
+} {
   const pattern = config.patterns.find(item => item.id === selection.pattern) ?? config.patterns[0]
   const panel = group('Pattern library',
     select('Library pattern', pattern?.id ?? '', config.patterns.map(item => [item.id, item.name] as const), value => {
@@ -66,14 +69,16 @@ export function patternLibrary(config: DocumentConfig, selection: Selection, edi
       selection.pattern = id
       edit(next => next.patterns.push(makePattern(id, `Pattern ${next.patterns.length + 1}`)), true)
     }),
+    button('Import patterns', importPatterns),
   )
-  if (!pattern) return panel
+  if (!pattern) return { panel }
   const remove = button('Delete pattern', () => edit(next => {
     next.patterns = next.patterns.filter(item => item.id !== pattern.id)
   }, true))
   remove.disabled = config.discs.some(disc => disc.tracks.some(track => track.patternId === pattern.id))
-  panel.append(...patternEditor(config, pattern, selection, edit), remove)
-  return panel
+  const editor = patternEditor(config, pattern, selection, edit, () => {})
+  panel.append(editor.sharing, editor.detail, remove)
+  return { panel, sequence: editor.sequence }
 }
 
 function freeRadius(disc: Disc, width: number, preferred: number): number {
@@ -86,7 +91,10 @@ function freeRadius(disc: Disc, width: number, preferred: number): number {
     .sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred))[0] ?? preferred
 }
 
-export function trackControls(config: DocumentConfig, disc: Disc, selection: Selection, edit: Edit, refresh: () => void, current: () => DocumentConfig): { navigation: HTMLElement; panel: HTMLElement } {
+export function trackControls(
+  config: DocumentConfig, disc: Disc, selection: Selection, edit: Edit, refresh: () => void, current: () => DocumentConfig,
+  openSequence: () => void, selectionChanged: () => void,
+): { navigation: HTMLElement; panel: HTMLElement; sequence?: HTMLElement } {
   const track = disc.tracks.find(item => item.id === selection.track) ?? disc.tracks[0]
   const editDisc = (apply: (next: Disc) => void, structural = false) => edit(next => {
     const match = next.discs.find(item => item.id === disc.id)
@@ -107,11 +115,7 @@ export function trackControls(config: DocumentConfig, disc: Disc, selection: Sel
     }, true)
   }
   const panel = group('Track and pattern properties')
-  const sequence = button('Segment sequence', () => {
-    const band = panel.querySelector<HTMLElement>('.segment-band')
-    band?.scrollIntoView({ block: 'center' })
-    band?.querySelector<HTMLInputElement>('.segment-cell.active input[type="text"]')?.focus({ preventScroll: true })
-  })
+  const sequence = button('Segment sequence', openSequence)
   sequence.disabled = !track
   const navigation = group('Disc and track tools',
     select('Track', track?.id ?? '', disc.tracks.map(item => [item.id, item.name] as const), value => {
@@ -160,7 +164,7 @@ export function trackControls(config: DocumentConfig, disc: Disc, selection: Sel
     numeric('Track radius (mm)', track.radiusMm, value => change(next => { next.radiusMm = value })),
     numeric('Track width (mm)', track.widthMm, value => change(next => { next.widthMm = value })),
     numeric('Track start (°)', track.startDeg, value => change(next => { next.startDeg = value })),
-    select('Curved label orientation', track.labelOrientation, [['follow', 'Follow track'], ['upright', 'Upright at initial angle'], ['outward', 'Outward (printed)']],
+    select('Curved label orientation', track.labelOrientation, [...labelOptions, ['upright-initial', 'Upright at initial angle']],
       value => change(next => { next.labelOrientation = value })),
     field('Track lettering', track.stroke, value => change(next => { next.stroke = value }), 'color'),
     select('Shared pattern', pattern.id, config.patterns.map(item => [item.id, item.name] as const), value => {
@@ -186,8 +190,9 @@ export function trackControls(config: DocumentConfig, disc: Disc, selection: Sel
       }, true)
     }),
   )
-  panel.prepend(group('Shared pattern segments', ...patternEditor(config, pattern, selection, edit)))
-  return { navigation, panel }
+  const editor = patternEditor(config, pattern, selection, edit, selectionChanged)
+  panel.prepend(group('Shared pattern segments', editor.sharing, editor.detail))
+  return { navigation, panel, sequence: editor.sequence }
 }
 
 function patternFields(

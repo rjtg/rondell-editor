@@ -17,17 +17,21 @@ export interface Selection {
   pattern?: string
 }
 
-export function properties(config: DocumentConfig, selection: Selection, edit: Edit, refresh: () => void, current: () => DocumentConfig): HTMLElement[] {
+export function properties(
+  config: DocumentConfig, selection: Selection, edit: Edit, refresh: () => void, current: () => DocumentConfig,
+  openSequence: () => void, selectionChanged: () => void, importPatterns: () => void,
+): { panels: HTMLElement[]; sequence?: HTMLElement } {
   const disc = config.discs.find(item => item.id === selection.layer)
-  if (!disc) return [
-    group('Document',
+  if (!disc) {
+    const library = patternLibrary(config, selection, edit, refresh, importPatterns)
+    return { panels: [group('Document',
       numeric('Canvas diameter (mm)', config.canvasDiameterMm, value => edit(next => { next.canvasDiameterMm = value })),
       numeric('Steps per cycle', config.stepsPerCycle, value => edit(next => { next.stepsPerCycle = value })),
       field('Time unit', config.stepUnit, value => edit(next => { next.stepUnit = value })),
       crossLayerAction(current, edit),
     ),
-    patternLibrary(config, selection, edit, refresh),
-  ]
+    library.panel], sequence: library.sequence }
+  }
 
   const editDisc = (change: (draft: Disc) => void, structural = false) => edit(next => {
     const draft = next.discs.find(item => item.id === disc.id)
@@ -115,9 +119,10 @@ export function properties(config: DocumentConfig, selection: Selection, edit: E
     )
   }
 
-  const tracks = trackControls(config, disc, selection, edit, refresh, current)
+  const tracks = trackControls(config, disc, selection, edit, refresh, current, openSequence, selectionChanged)
   tracks.panel.hidden = disc.tracks.length === 0
-  return motion.mode === 'stationary'
+  const panels = motion.mode === 'stationary'
     ? [tracks.navigation, ...windowControls(config, disc, selection, editDisc, refresh), layer, tracks.panel]
     : [tracks.navigation, layer, tracks.panel]
+  return { panels, sequence: tracks.sequence }
 }

@@ -37,11 +37,17 @@ Select a disc in **Layers**. The first section of **Properties**, **Disc and tra
 - **Fit disc to tracks** previews a diameter based on the outermost track edge plus your clearance. Review any aperture warnings and choose **Apply fitted diameter**. The fit is a one-time edit.
 - **Distribute across layers** also appears under **Document settings**. Choose the tracks to include, then use alternating, grouped, or custom order from inside to outside. The shared annulus controls spacing. Allow disc enlargement explicitly if an assigned band needs more room. Review the diameter and occlusion warnings before applying.
 
-Choose a track from the selector and click **Segment sequence** in the same section. This takes you to the value and color band and focuses its active cell. **Built-in example → 7. Track layout and editing** provides a six-segment pattern to try.
+Choose a track and click **Segment sequence** to open the full-width **Sequence editor** and focus its active cell. Collapse the panel by clicking its heading. **Built-in example → 7. Track layout and editing** provides a six-segment pattern to try.
 
-The **Segment sequence** band runs in angular order from the track's start angle. Tab and Shift+Tab move through values, and the left and right arrows move between cells. Select nonconsecutive segments with the checkboxes, or Shift-click for a range. Paste a CSV, whitespace-separated line, or spreadsheet row into the band. Use `_` or an empty comma/tab-delimited cell for a blank value. A paste needs the same count as the entire band or the selected group. **Replace values** and **Replace colors** apply the row to every cell, and colors use six-digit hex notation. Palette swatches apply the stored color to the selection, with a single undo for the operation.
+The band runs in angular order from the track's start angle. Tab and Shift+Tab move through values, and the left and right arrows move between cells. Select nonconsecutive segments with the checkboxes, or Shift-click for a range. The **Sequence scope** controls whether paste, copy, and replacement use the entire sequence or the selection. Paste a CSV, whitespace-separated line, or spreadsheet row into the band, or enter it into **Sequence row** and click **Replace values** or **Replace colors**. Supply the exact number of cells for the scope. Use `_` or an empty comma/tab-delimited cell for a blank value. Colors use six-digit hex notation. Palette swatches apply the stored color to the selection, with a single undo for the operation.
 
-Curved text follows each sector's annular centerline. In **Track and pattern properties → Curved label orientation**, choose **Outward (printed)** to put glyph bottoms toward the outer edge around the whole disc. **Upright at initial angle** reverses arcs on the lower half of the design so the printed text is readable in that reference pose. Labels remain fixed to the artwork as the disc turns. Review undersized marks under **Assembly checks**.
+Curved text follows each sector's annular centerline. Choose **Outward (printed)** to put glyph bottoms toward the rim or **Inward (printed)** to put them toward the center. Both rotate rigidly with the disc. **Upright** uses the current pose, while **Upright at initial angle** fixes the curved text at its reference orientation on the artwork. Review undersized marks under **Assembly checks**.
+
+## Style labels, displays, and reference graphs
+
+Select a stationary cover to set label orientation for a display group or an individual window. Choose **Hidden** to leave a window unlabeled. Add and style up to four display borders from outside inward. Stroke widths and spacing use millimeters, and all display ink is clipped at the physical apertures.
+
+Under **Document settings → Reference nodes and links**, set node fill, outline, and label orientation. Turn on **Directed link** and set its color. To show both directions, create another directed link and use **Reverse endpoints**. Add the reference graph to a print export by enabling **Reference images and graph**. Try **Built-in example → 8. Label, border, and graph styling** to explore the settings together.
 
 ## Couple discs
 
@@ -51,7 +57,7 @@ Drag the rotation handle to turn a disc continuously through multiple revolution
 
 ## Save and export
 
-Use **Save JSON** and **Open JSON** for complete documents. The editor migrates v1 through v4 files to schema v5. See the [JSON interchange notes](docs/interchange.md#track-label-orientation) for label settings. Enable **Autosave** to keep one document in the current browser profile. Download JSON for a portable copy.
+Use **Save JSON** and **Open JSON** for complete documents. The editor migrates v1 through v5 files to schema v6. The [JSON interchange specification](docs/interchange.md) includes the machine-readable schema and downloadable examples. Use **Import patterns** in **Pattern library** to add reusable patterns to an open design. Enable **Autosave** to keep one document in the current browser profile.
 
 Use **Export SVG** for the selected component or the visible composition. SVG page units and viewBox coordinates map 1:1 to millimeters. Separate groups hold artwork, cutting outlines, alignment marks, and optional references. A component exports its initial artwork orientation on a clear page. Enable cutting outlines for the substrate and aperture contours. Bleed expands the page margin. The composition uses the current step and any manual rotation. PNG, JPEG, and WebP references remain embedded raster images when included in an SVG.
 

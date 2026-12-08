@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 6,
+  "patterns": [
+    {
+      "id": "p-a",
+      "name": "Pattern A",
+      "segments": [
+        {
+          "id": "segment-1",
+          "value": 1
+        },
+        {
+          "id": "segment-2",
+          "value": 1
+        },
+        {
+          "id": "segment-3",
+          "value": 2
+        },
+        {
+          "id": "segment-4",
+          "value": 4
+        },
+        {
+          "id": "segment-5",
+          "value": 4
+        },
+        {
+          "id": "segment-6",
+          "value": 2
+        }
+      ]
+    }
+  ]
+}

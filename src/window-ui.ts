@@ -1,7 +1,7 @@
 import { assignPose, radialPosition, windowPose } from './assembly'
-import { button, field, group, numeric, select } from './forms'
+import { button, field, group, labelOptions, numeric, row, select } from './forms'
 import { polarPoint } from './geometry'
-import { newId, type Disc, type DocumentConfig, type InspectionWindow, type WindowGroup } from './model'
+import { defaultBorderSpacingMm, defaultGroupBorder, newId, type Disc, type DocumentConfig, type InspectionWindow, type WindowGroup } from './model'
 import type { Selection } from './properties'
 
 const shapes = [['rectangle', 'Rectangle'], ['circle', 'Circle'], ['sector', 'Annular sector']] as const
@@ -53,14 +53,43 @@ export function windowControls(config: DocumentConfig, disc: Disc, selection: Se
       const match = next.groups.find(item => item.id === selectedGroup.id)
       if (match) apply(match)
     }, structural)
+    const borders = selectedGroup.borders ?? [defaultGroupBorder]
+    const updateBorders = (apply: (next: NonNullable<WindowGroup['borders']>) => void, structural = false) => change(next => {
+      next.borders ??= [{ ...defaultGroupBorder }]
+      apply(next.borders)
+    }, structural)
+    const addBorder = button('Add border', () => updateBorders(next => next.push({ ...defaultGroupBorder }), true))
+    addBorder.disabled = borders.length === 4
+    const borderControls = group('Outline borders')
+    borders.forEach((border, index) => {
+      const label = `Border ${index + 1}`
+      const remove = button(`Remove border ${index + 1}`, () => updateBorders(next => {
+        next.splice(index, 1)
+      }, true))
+      remove.disabled = borders.length === 1
+      borderControls.append(row(
+        field(`${label} color`, border.color, value => updateBorders(next => { next[index].color = value }), 'color'),
+        numeric(`${label} width (mm)`, border.widthMm, value => updateBorders(next => { next[index].widthMm = value })),
+        remove,
+      ))
+    })
+    borderControls.append(
+      numeric('Border spacing (mm)', selectedGroup.borderSpacingMm ?? defaultBorderSpacingMm, value => change(next => {
+        next.borderSpacingMm = value
+      })),
+      addBorder,
+    )
     groups.append(
       field('Display label', selectedGroup.name, value => change(next => { next.name = value }, true)),
+      select('Display label orientation', selectedGroup.labelOrientation ?? 'follow', labelOptions,
+        value => change(next => { next.labelOrientation = value })),
       numeric('Group X (mm)', selectedGroup.xMm, value => change(next => { next.xMm = value }, true)),
       numeric('Group Y (mm)', selectedGroup.yMm, value => change(next => { next.yMm = value }, true)),
       ...polarFields('Group', selectedGroup.xMm, selectedGroup.yMm, (xMm, yMm) => change(next => Object.assign(next, { xMm, yMm }), true)),
       numeric('Group angle (°)', selectedGroup.angleDeg, value => change(next => { next.angleDeg = value })),
       numeric('Group width (mm)', selectedGroup.widthMm, value => change(next => { next.widthMm = value })),
       numeric('Group height (mm)', selectedGroup.heightMm, value => change(next => { next.heightMm = value })),
+      borderControls,
       button('Delete display group', () => {
         selection.group = undefined
         edit(next => {
@@ -102,6 +131,8 @@ export function windowControls(config: DocumentConfig, disc: Disc, selection: Se
   const { shape } = window
   windows.append(
     field('Window name', window.name, value => change(next => { next.name = value }, true)),
+    select('Window label orientation', window.labelOrientation ?? '', [['', 'Hidden'], ...labelOptions],
+      value => change(next => { next.labelOrientation = value || undefined })),
     select('Group membership', window.groupId ?? '', [['', 'Ungrouped'], ...disc.groups.map(item => [item.id, item.name] as const)], value => {
       selection.group = value || undefined
       change((next, owner) => {

@@ -3,8 +3,12 @@ import { MAX_STEP } from './model'
 function cells(input: string): string[] {
   const line = input.replace(/[\r\n]+$/, '')
   if (/[\r\n]/.test(line)) throw new Error('Paste a single row of segments.')
-  if (line.includes('\t')) return line.split('\t')
-  if (line.includes(',')) return line.split(',')
+  if (line.includes('\t') || line.includes(',') || line.trim().startsWith('"')) {
+    return line.split(line.includes('\t') ? '\t' : ',').map(cell => {
+      const token = cell.trim()
+      return token.startsWith('"') && token.endsWith('"') ? token.slice(1, -1) : token
+    })
+  }
   return line.trim().split(/\s+/)
 }
 
