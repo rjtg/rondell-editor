@@ -41,7 +41,7 @@ Choose a track from the selector and click **Segment sequence** in the same sect
 
 The **Segment sequence** band runs in angular order from the track's start angle. Tab and Shift+Tab move through values, and the left and right arrows move between cells. Select nonconsecutive segments with the checkboxes, or Shift-click for a range. Paste a CSV, whitespace-separated line, or spreadsheet row into the band. Use `_` or an empty comma/tab-delimited cell for a blank value. A paste needs the same count as the entire band or the selected group. **Replace values** and **Replace colors** apply the row to every cell, and colors use six-digit hex notation. Palette swatches apply the stored color to the selection, with a single undo for the operation.
 
-Curved text follows each sector's annular centerline. **Upright at initial angle** reverses arcs on the lower half of the design so the printed text is readable in that reference pose. Labels remain fixed to the artwork as the disc turns. Review undersized marks under **Assembly checks**.
+Curved text follows each sector's annular centerline. In **Track and pattern properties → Curved label orientation**, choose **Outward (printed)** to put glyph bottoms toward the outer edge around the whole disc. **Upright at initial angle** reverses arcs on the lower half of the design so the printed text is readable in that reference pose. Labels remain fixed to the artwork as the disc turns. Review undersized marks under **Assembly checks**.
 
 ## Couple discs
 
@@ -51,7 +51,7 @@ Drag the rotation handle to turn a disc continuously through multiple revolution
 
 ## Save and export
 
-Use **Save JSON** and **Open JSON** for complete documents. The editor migrates v1 through v4 files to schema v5. Enable **Autosave** to keep one document in the current browser profile. Download JSON for a portable copy.
+Use **Save JSON** and **Open JSON** for complete documents. The editor migrates v1 through v4 files to schema v5. See the [JSON interchange notes](docs/interchange.md#track-label-orientation) for label settings. Enable **Autosave** to keep one document in the current browser profile. Download JSON for a portable copy.
 
 Use **Export SVG** for the selected component or the visible composition. SVG page units and viewBox coordinates map 1:1 to millimeters. Separate groups hold artwork, cutting outlines, alignment marks, and optional references. A component exports its initial artwork orientation on a clear page. Enable cutting outlines for the substrate and aperture contours. Bleed expands the page margin. The composition uses the current step and any manual rotation. PNG, JPEG, and WebP references remain embedded raster images when included in an SVG.
 

@@ -5,6 +5,8 @@ import type { Segment, Track } from './model'
 const radians = Math.PI / 180
 
 export function letteringDirection(track: Track, center: number, initialAngle: number): 1 | -1 {
+  // Along the counterclockwise tangent, glyph tops point toward the disc center.
+  if (track.labelOrientation === 'outward') return -1
   const bearing = normalizeAngle(center + initialAngle)
   return track.labelOrientation === 'upright' && bearing > 90 && bearing < 270 ? -1 : 1
 }
@@ -30,7 +32,8 @@ export function fieldLayout(track: Track, segment: Segment, start: number, sweep
     const text = fieldText(field)
     const hasSymbol = field.symbol !== 'none'
     const y = (index - (fields.length - 1) / 2) * line
-    const radius = track.radiusMm - y
+    // From outside the disc, outward-facing rows read from inner to outer radius.
+    const radius = track.radiusMm + (track.labelOrientation === 'outward' ? y : -y)
     const span = Math.min(available, radius * sweep * radians)
     const fontSize = Math.min(line * 0.75, span * 0.65 / Math.max(1, text.length * 0.65))
     const textWidth = Math.max(1e-6, fontSize * text.length * 0.65)

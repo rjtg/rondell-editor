@@ -25,7 +25,7 @@ export interface Track {
   startDeg: number
   stroke: string
   patternId: string
-  labelOrientation: 'follow' | 'upright'
+  labelOrientation: 'follow' | 'upright' | 'outward'
 }
 
 export interface Pattern {
@@ -264,7 +264,7 @@ function parseTrack(raw: Record<string, unknown>, discRadius: number, patternId:
   const radiusMm = number(raw.radiusMm, 0.01, discRadius - 0.005, 'Track radius')
   const widthMm = number(raw.widthMm, 0.01, 2 * Math.min(radiusMm, discRadius - radiusMm) + 1e-9, 'Track width')
   const labelOrientation = raw.labelOrientation ?? 'follow'
-  if (labelOrientation !== 'follow' && labelOrientation !== 'upright') throw new Error('Invalid label orientation')
+  if (labelOrientation !== 'follow' && labelOrientation !== 'upright' && labelOrientation !== 'outward') throw new Error('Invalid label orientation')
   return {
     id: id(raw.id), name: string(raw.name, 1, 80, 'track name'), radiusMm, widthMm, labelOrientation,
     startDeg: number(raw.startDeg, -36000, 36000, 'Track start angle'), stroke: color(raw.stroke), patternId,
