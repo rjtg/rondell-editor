@@ -40,6 +40,10 @@ describe('published JSON interchange format', () => {
       [{ ...minimal, patterns: [{ ...minimal.patterns[0], uniform: false }] }, 'patterns[0]: segments[0]: Variable segments require sweepDeg'],
       [{ ...assembly, discs: [assembly.discs[0], { ...assembly.discs[1], tracks: [{ ...assembly.discs[1].tracks![0],
         labelOrientation: 'sideways' }] }] }, 'discs[1]: tracks[0]: Invalid track label orientation'],
+      [{ ...minimal, discs: [{ ...minimal.discs[0], tracks: [{ ...minimal.discs[0].tracks[0],
+        labelPlacement: { mode: 'grid', count: 18.5 } }] }] }, 'Label grid position count must be an integer'],
+      [{ ...minimal, discs: [{ ...minimal.discs[0], tracks: [{ ...minimal.discs[0].tracks[0],
+        labelFont: { mode: 'fixed', sizeMm: 0 } }] }] }, 'Track font size must be between'],
     ]
     for (const [invalid, error] of cases) {
       expect(check(invalid)).toBe(false)

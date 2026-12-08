@@ -1,4 +1,4 @@
-import { fieldLayout, letteringArc } from './arc-label'
+import { fieldLayout, letteringArc, trackLabelSlots } from './arc-label'
 import { stackElevation, trackBands, trackSegments, windowPose } from './assembly'
 import { annularPath, polarPoint } from './geometry'
 import { edgeGeometry, nodeRadius } from './graph-geometry'
@@ -46,11 +46,18 @@ function appendSymbol(group: SVGElement, symbol: Segment['symbol'], size: number
 function drawTrack(track: Track, pattern: Pattern, initialAngle: number, phase: number, ids: string, defs: SVGDefsElement): SVGGElement {
   const group = element('g', { 'data-track': track.id })
   const { inner, outer } = trackBands(track)
-  for (const [index, { segment, start, sweep }] of trackSegments(track, pattern).entries()) {
+  const slices = trackSegments(track, pattern)
+  const cells = slices.map(({ segment, start, sweep }) => {
     const path = annularPath(inner, outer, start, sweep)
     const cell = element('g', { 'data-segment': segment.id })
     cell.append(element('path', { d: path, fill: segment.color }))
-    const content = element('g', { 'pointer-events': 'none' })
+    group.append(cell)
+    return cell
+  })
+  const separateInk = track.labelPlacement?.mode === 'grid' || track.labelFont?.mode === 'fixed'
+  for (const [index, { segment, start, sweep, sliceIndex }] of trackLabelSlots(track, slices).entries()) {
+    const content = element('g', { 'pointer-events': 'none', 'data-label-segment': segment.id,
+      'data-label-angle': start + sweep / 2 })
     for (const [fieldIndex, mark] of fieldLayout(track, segment, start, sweep, initialAngle, phase).entries()) {
       if (mark.field.symbol !== 'none') {
         const point = polarPoint(0, 0, mark.radius, mark.symbolAngle)
@@ -60,7 +67,7 @@ function drawTrack(track: Track, pattern: Pattern, initialAngle: number, phase: 
       }
       if (!mark.text) continue
       const id = `rondell-label-${ids}-${index}-${fieldIndex}`
-      defs.append(element('path', { id, d: letteringArc(mark.radius, start, sweep, mark.direction), 'data-radius-mm': mark.radius }))
+      defs.append(element('path', { id, d: letteringArc(mark.radius, mark.arcStart, mark.arcSweep, mark.direction), 'data-radius-mm': mark.radius }))
       const text = element('text', {
         fill: track.stroke, 'font-size': mark.fontSize,
         'font-family': 'sans-serif', 'text-anchor': 'middle', 'dominant-baseline': 'central',
@@ -71,8 +78,7 @@ function drawTrack(track: Track, pattern: Pattern, initialAngle: number, phase: 
       text.append(curved)
       content.append(text)
     }
-    cell.append(content)
-    group.append(cell)
+    if (content.childElementCount) (separateInk ? group : cells[sliceIndex]).append(content)
   }
   return group
 }

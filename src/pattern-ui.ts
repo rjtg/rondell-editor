@@ -1,5 +1,5 @@
 import { button, field, group, labelOptions, numeric, row, select, toggle } from './forms'
-import { makePattern, makeSegment, makeTrack, MAX_SEGMENTS, newId, symbols, type Disc, type DocumentConfig, type Pattern, type Segment, type Track } from './model'
+import { DEFAULT_GRID_POSITIONS, DEFAULT_LABEL_FONT_MM, makePattern, makeSegment, makeTrack, MAX_SEGMENTS, newId, symbols, type Disc, type DocumentConfig, type Pattern, type Segment, type Track } from './model'
 import { segmentBand } from './segment-band'
 import { segmentValue } from './segment-sequence'
 import { crossLayerAction, fitAction } from './assembly-layout-ui'
@@ -164,9 +164,6 @@ export function trackControls(
     numeric('Track radius (mm)', track.radiusMm, value => change(next => { next.radiusMm = value })),
     numeric('Track width (mm)', track.widthMm, value => change(next => { next.widthMm = value })),
     numeric('Track start (°)', track.startDeg, value => change(next => { next.startDeg = value })),
-    select('Curved label orientation', track.labelOrientation, [...labelOptions, ['upright-initial', 'Upright at initial angle']],
-      value => change(next => { next.labelOrientation = value })),
-    field('Track lettering', track.stroke, value => change(next => { next.stroke = value }), 'color'),
     select('Shared pattern', pattern.id, config.patterns.map(item => [item.id, item.name] as const), value => {
       selection.segment = undefined
       change(next => { next.patternId = value }, true)
@@ -190,8 +187,41 @@ export function trackControls(
       }, true)
     }),
   )
+  const placement = track.labelPlacement
+  const font = track.labelFont
+  const labelControls = group('Track labels',
+    select('Curved label orientation', track.labelOrientation, [...labelOptions, ['upright-initial', 'Upright at initial angle']],
+      value => change(next => { next.labelOrientation = value })),
+    select('Label placement', placement?.mode ?? 'segment', [['segment', 'Segment center'], ['grid', 'Angular grid']],
+      mode => change(next => {
+        next.labelPlacement = mode === 'grid' ? { mode, count: DEFAULT_GRID_POSITIONS, phaseDeg: 0 } : { mode }
+      }, true)),
+  )
+  if (placement?.mode === 'grid') {
+    const pitch = document.createElement('output')
+    const showPitch = (count: number) => { pitch.textContent = `Angular pitch ${Number((360 / count).toFixed(6))}°` }
+    showPitch(placement.count)
+    labelControls.append(
+      numeric('Label positions per revolution', placement.count, value => {
+        change(next => { if (next.labelPlacement?.mode === 'grid') next.labelPlacement.count = value })
+        showPitch(value)
+      }),
+      pitch,
+      numeric('Label grid phase (°)', placement.phaseDeg, value =>
+        change(next => { if (next.labelPlacement?.mode === 'grid') next.labelPlacement.phaseDeg = value })),
+    )
+  }
+  labelControls.append(
+    select('Font sizing', font?.mode ?? 'auto', [['auto', 'Automatic'], ['fixed', 'Fixed size in mm']],
+      mode => change(next => { next.labelFont = mode === 'fixed' ? { mode, sizeMm: DEFAULT_LABEL_FONT_MM } : { mode } }, true)),
+  )
+  if (font?.mode === 'fixed') labelControls.append(
+    numeric('Font size (mm)', font.sizeMm, value =>
+      change(next => { if (next.labelFont?.mode === 'fixed') next.labelFont.sizeMm = value })),
+  )
+  labelControls.append(field('Track lettering', track.stroke, value => change(next => { next.stroke = value }), 'color'))
   const editor = patternEditor(config, pattern, selection, edit, selectionChanged)
-  panel.prepend(group('Shared pattern segments', editor.sharing, editor.detail))
+  panel.prepend(labelControls, group('Shared pattern segments', editor.sharing, editor.detail))
   return { navigation, panel, sequence: editor.sequence }
 }
 

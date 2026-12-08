@@ -43,6 +43,8 @@ The band runs in angular order from the track's start angle. Tab and Shift+Tab m
 
 Curved text follows each sector's annular centerline. Choose **Outward (printed)** to put glyph bottoms toward the rim or **Inward (printed)** to put them toward the center. Both rotate rigidly with the disc. **Upright** uses the current pose, while **Upright at initial angle** fixes the curved text at its reference orientation on the artwork. Review undersized marks under **Assembly checks**.
 
+In **Track labels**, choose **Angular grid** to repeat the underlying segment's labels at evenly spaced positions. Set the position count and phase, and check the displayed angular pitch. **Fixed size in mm** gives the same printed font size on any track. **Assembly checks** flags labels that may overlap or extend outside the track. Try **Built-in example → 9. Angular label grid and fixed type** and step through the window readouts. Switch to **Construction** to inspect the full rings.
+
 ## Style labels, displays, and reference graphs
 
 Select a stationary cover to set label orientation for a display group or an individual window. Use **Show label** independently on each object to control whether its name is printed. The editor keeps the name in its controls and simulation readouts. Add and style up to four display borders from outside inward. Stroke widths and spacing use millimeters, and all display ink is clipped at the physical apertures.

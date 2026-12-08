@@ -1,7 +1,7 @@
 import './style.css'
 import { applyPlacement } from './placement'
 import { examples } from './examples'
-import { compressedLabels } from './arc-label'
+import { compressedLabels, fixedLabelOverflow } from './arc-label'
 import { stackWarnings, trackSegments } from './assembly'
 import { crossSection, type AssemblyView } from './render'
 import { analysisPanel, visibleStates } from './analysis-ui'
@@ -178,8 +178,16 @@ function refresh(structural = false): void {
     rotation = new RotationSystem(config.discs)
     const patterns = new Map(config.patterns.map(pattern => [pattern.id, pattern]))
     const labelWarnings = config.discs.flatMap(disc => disc.tracks.flatMap(track => {
-      const compressed = compressedLabels(track, trackSegments(track, patterns.get(track.patternId)!), disc.initialAngleDeg)
-      return compressed ? [`${disc.name} / ${track.name}: ${compressed} undersized labels or symbols. Shorten labels or enlarge the track or its sectors.`] : []
+      const segments = trackSegments(track, patterns.get(track.patternId)!)
+      const warnings: string[] = []
+      const compressed = compressedLabels(track, segments, disc.initialAngleDeg)
+      if (compressed) warnings.push(`${compressed} labels or symbols may be unreadable. Review size and available arc length.`)
+      if (track.labelFont?.mode === 'fixed') {
+        const { radial, angular } = fixedLabelOverflow(track, segments, disc.initialAngleDeg)
+        if (radial) warnings.push('Fixed-size labels may extend beyond the track edges.')
+        if (angular) warnings.push('Fixed-size labels may overlap neighboring labels or extend beyond their angular space.')
+      }
+      return warnings.map(message => `${disc.name} / ${track.name}: ${message}`)
     }))
     const warnings = [...stackWarnings(config.discs), ...labelWarnings].map(message => {
       const item = document.createElement('li')

@@ -176,6 +176,38 @@ function trackWorkshop() {
   return config
 }
 
+function labelGridWorkshop() {
+  const config = assemblyDocument()
+  config.stepsPerCycle = 16
+  const a = pattern(config, 'a', [1, 2])
+  const b = pattern(config, 'b', [3, 4, 5, 6])
+  const c = pattern(config, 'c', [7, 8, 9, 0])
+  const driver = sheet(config, 'disc-a', 'Disc A')
+  const follower = sheet(config, 'disc-b', 'Disc B')
+  driver.rotation = independentRotation(8)
+  driver.initialAngleDeg = 15
+  follower.rotation = { mode: 'coupled', driverId: driver.id, numerator: 1, denominator: 2, direction: 1 }
+  follower.initialAngleDeg = -9
+  for (const [disc, id, radius, count] of [[driver, a.id, 45, 8], [follower, b.id, 75, 16]] as const) {
+    const ring = track(disc, id, radius, id, 14)
+    ring.startDeg = 0
+    ring.labelPlacement = { mode: 'grid', count, phaseDeg: -disc.initialAngleDeg }
+    ring.labelFont = { mode: 'fixed', sizeMm: 3.2 }
+  }
+  follower.tracks[0].labelOrientation = 'inward'
+  const owner = cover(config)
+  const stationary = track(owner, 'c', 98, c.id, 10)
+  stationary.labelFont = { mode: 'fixed', sizeMm: 3.2 }
+  stationary.labelOrientation = 'upright-initial'
+  const frame = display(owner, 'a', -60)
+  frame.heightMm = 44
+  for (const [disc, position] of [[driver, 15], [follower, -15]] as const) {
+    aperture(owner, disc.tracks[0].id, position, disc.id, disc.tracks[0].id, frame.id)
+    owner.windows.at(-1)!.showLabel = false
+  }
+  return config
+}
+
 export const examples = [
   { id: 'interleaved', label: '1. Interleaved sheets', make: interleaved },
   { id: 'composite', label: '2. Composite display', make: composite },
@@ -185,4 +217,5 @@ export const examples = [
   { id: 'placement', label: '6. Placement comparison', make: placement },
   { id: 'tracks', label: '7. Track layout and editing', make: trackWorkshop },
   { id: 'styled', label: '8. Label, border, and graph styling', make: () => validateDocument(styled) },
+  { id: 'label-grid', label: '9. Angular label grid and fixed type', make: labelGridWorkshop },
 ] as const

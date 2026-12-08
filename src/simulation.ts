@@ -1,4 +1,4 @@
-import { fieldLayout } from './arc-label'
+import { fieldLayout, letteringDirection, trackLabelSlots } from './arc-label'
 import { displayFields, fieldText, trackBands, trackSegments, windowPose } from './assembly'
 import { groupBorders } from './group-borders'
 import { groupLabelPose, labelInkBounds, windowLabelPose } from './label-orientation'
@@ -20,7 +20,12 @@ export interface WindowState {
 }
 
 type Slice = ReturnType<typeof trackSegments>[number]
-type PreparedTrack = Track & { inner: number; outer: number; slices: Slice[] }
+type Mark = ReturnType<typeof fieldLayout>[number]
+type Slot = ReturnType<typeof trackLabelSlots>[number]
+type PreparedTrack = Track & {
+  inner: number; outer: number; slices: Slice[]
+  printed?: { slot: Slot; forward: Mark[]; reverse: Mark[] }[]
+}
 type PreparedLayer = { disc: Disc; coverage: Region; tracks: PreparedTrack[]; outlineInk: Region[] }
 type PreparedWindow = {
   key: string
@@ -41,9 +46,20 @@ export function prepareWindows(
     const border = sector(0, disc.diameterMm / 2, 0, 360)
     const windows = disc.windows.map(window => windowPose(disc, window))
     const holes = windows.map(windowRegion)
-    const tracks = [...disc.tracks].reverse().map(track => ({
-      ...track, ...trackBands(track), slices: trackSegments(track, patterns.get(track.patternId)!),
-    }))
+    const tracks: PreparedTrack[] = [...disc.tracks].reverse().map(track => {
+      const slices = trackSegments(track, patterns.get(track.patternId)!)
+      const custom = track.labelPlacement?.mode === 'grid' || track.labelFont?.mode === 'fixed'
+      const printed = custom ? trackLabelSlots(track, slices).flatMap(slot => {
+        const forward = fieldLayout(track, slot.segment, slot.start, slot.sweep, disc.initialAngleDeg)
+        if (!forward.length) return []
+        const oppositeBearing = forward[0].direction === 1 ? 180 : 0
+        const reverse = track.labelOrientation === 'upright'
+          ? fieldLayout(track, slot.segment, slot.start, slot.sweep, disc.initialAngleDeg, oppositeBearing - slot.start - slot.sweep / 2)
+          : forward
+        return [{ slot, forward, reverse }]
+      }) : undefined
+      return { ...track, ...trackBands(track), slices, printed }
+    })
     const coverage = subtract(border, ...holes)
     const textInk = (name: string, pose: ReturnType<typeof groupLabelPose>) => {
       if (!pose) return []
@@ -136,6 +152,7 @@ function inspectWindow(
       for (const track of layer.tracks) {
         const chosen = targetLayer && (!window.targetTrackId || track.id === window.targetTrackId)
         const trackKey = `${disc.id}/${track.id}`
+        let dataWithLabels = false
         for (const slice of track.slices) {
           const start = slice.start + phase
           const region = chosen ? scope : visible
@@ -155,19 +172,58 @@ function inspectWindow(
           const fields = displayFields(slice.segment)
           const labels = fields.map(field => [fieldText(field), field.symbol === 'none' ? '' : field.symbol].filter(Boolean).join(' · '))
           seen.push({ key: `${trackKey}/${slice.segment.id}`, label: labels.join(' / ') || slice.label })
-          for (const [index, mark] of fieldLayout(track, slice.segment, slice.start, slice.sweep, disc.initialAngleDeg, phase).entries()) {
-            const readableMark = mark.legible && mark.boxes.every(box => {
-              const bounds = sector(box.inner, box.outer, box.start + phase, box.sweep)
-              return !losesArea(bounds, intersect(bounds, exposed))
-            })
-            if (readableMark) readable.push({
-              key: JSON.stringify([mark.field.label, mark.field.value, mark.field.symbol]), label: labels[index],
-            })
-            else result.add('unreadable')
+          dataWithLabels ||= Boolean(labels.length)
+          if (!track.printed) {
+            for (const [index, mark] of fieldLayout(track, slice.segment, slice.start, slice.sweep, disc.initialAngleDeg, phase).entries()) {
+              const readableMark = mark.legible && mark.boxes.every(box => {
+                const bounds = sector(box.inner, box.outer, box.start + phase, box.sweep)
+                return !losesArea(bounds, intersect(bounds, exposed))
+              })
+              if (readableMark) readable.push({
+                key: JSON.stringify([mark.field.label, mark.field.value, mark.field.symbol]), label: labels[index],
+              })
+              else result.add('unreadable')
+            }
           }
           if (losesArea(shape, exposed)) result.add('partial')
           if (disc.inkOpacity === 1) ink.push(exposed)
           if (disc.inkOpacity < 1 || disc.opacity < 1) result.add('blended')
+        }
+        if (track.printed) {
+          const printed = new Map<string, { key: string; label: string }>()
+          const incomplete = new Set<string>()
+          for (const { slot, forward, reverse } of track.printed) {
+            const direction = letteringDirection(track, slot.start + slot.sweep / 2, disc.initialAngleDeg, phase)
+            const marks = direction === forward[0].direction ? forward : reverse
+            for (const [index, mark] of marks.entries()) {
+              let visibleMark = false
+              let complete = mark.legible
+              for (const box of mark.boxes) {
+                const start = box.start + phase
+                if (!couldIntersect(visible, box.inner, box.outer, start, box.sweep)) {
+                  complete = false
+                  continue
+                }
+                const bounds = sector(box.inner, box.outer, start, box.sweep)
+                const part = intersect(visible, bounds)
+                complete &&= !losesArea(bounds, part)
+                if (hasArea(part)) {
+                  visibleMark = true
+                  if (disc.inkOpacity === 1) ink.push(part)
+                  if (disc.inkOpacity < 1 || disc.opacity < 1) result.add('blended')
+                }
+              }
+              // Repeated printed copies of one field are one reading, even in a wide window.
+              const id = `${slot.sliceIndex}/${index}`
+              if (visibleMark && complete) printed.set(id, {
+                key: JSON.stringify([mark.field.label, mark.field.value, mark.field.symbol]),
+                label: [mark.text, mark.field.symbol === 'none' ? '' : mark.field.symbol].filter(Boolean).join(' · '),
+              })
+              else if (visibleMark) incomplete.add(id)
+            }
+          }
+          readable.push(...printed.values())
+          if ((dataWithLabels && !printed.size) || [...incomplete].some(id => !printed.has(id))) result.add('unreadable')
         }
         // Segments within one track do not paint over one another.
         if (ink.length) visible = subtract(beforeLayer, ...ink)
