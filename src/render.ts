@@ -122,7 +122,9 @@ function drawDisc(
       x: -border.width / 2, y: -border.height / 2, width: border.width, height: border.height,
       rx: border.radius, fill: 'none', stroke: border.color, 'stroke-width': border.widthMm,
     }))
-    labels.append(frame, drawLabel(display.name, groupLabelPose(display), { 'data-group-label': display.id }))
+    labels.append(frame)
+    const pose = groupLabelPose(display)
+    if (pose) labels.append(drawLabel(display.name, pose, { 'data-group-label': display.id }))
   }
   for (const window of disc.windows) {
     const pose = windowLabelPose(windowPose(disc, window))
@@ -196,6 +198,7 @@ function referenceGraph(config: DocumentConfig): SVGGElement {
     const strokeWidth = node.outline ? 0.45 : 0
     group.append(element('circle', { 'data-reference-node': node.id, cx: node.xMm, cy: node.yMm, r: nodeRadius - strokeWidth / 2,
       fill: node.fill ?? defaultGraphColor, stroke: node.outline ?? 'none', 'stroke-width': strokeWidth }))
+    if (node.showLabel === false) continue
     const x = node.xMm + 2.5
     const y = node.yMm - 2
     group.append(drawLabel(node.name, { x, y, angle: labelAngle(node.labelOrientation ?? 'upright', x, y, 0) },

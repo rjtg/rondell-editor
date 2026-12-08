@@ -55,6 +55,7 @@ export function referenceProperties(config: DocumentConfig, edit: Edit, startImp
     }, structural)
     graph.append(group(node.name,
       field('Node name', node.name, value => change(next => { next.name = value }, true)),
+      toggle('Show label', node.showLabel !== false, value => change(next => { next.showLabel = value })),
       select('Node label orientation', node.labelOrientation ?? 'upright', labelOptions,
         value => change(next => { next.labelOrientation = value })),
       field('Node fill', node.fill ?? defaultGraphColor, value => change(next => { next.fill = value }), 'color'),

@@ -494,6 +494,10 @@
           "minimum": 0,
           "maximum": 100,
           "default": 0.6
+        },
+        "showLabel": {
+          "type": "boolean",
+          "default": true
         }
       }
     },
@@ -641,6 +645,10 @@
         },
         "labelOrientation": {
           "$ref": "#/$defs/orientation"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "default": true
         }
       }
     },
@@ -847,6 +855,10 @@
         },
         "labelOrientation": {
           "$ref": "#/$defs/orientation"
+        },
+        "showLabel": {
+          "type": "boolean",
+          "default": true
         }
       }
     },

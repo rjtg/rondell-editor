@@ -30,6 +30,22 @@ function inspect(config: ReturnType<typeof blankDocument>) {
 }
 
 describe('window geometry and analysis', () => {
+  it('omits hidden name ink while retaining the window name and readable track values', () => {
+    const { config, window } = fixture()
+    const original = inspect(config)[0]
+    expect(original.readings).toEqual(['A'])
+    window.showLabel = false
+    expect(inspect(config)[0]).toEqual(original)
+
+    const top = makeDisc('top', 'Cover B', 200, false)
+    top.substrate = 'transparent'
+    top.windows.push({ ...window, id: 'window-b', name: 'Window B', yMm: -53, showLabel: true })
+    config.discs.push(top)
+    expect(inspect(config)[0].readings).toEqual([])
+    top.windows[0].showLabel = false
+    expect(inspect(config)[0]).toEqual(original)
+  })
+
   it('reveals successive segments with fixed windows on a stationary layer', () => {
     const { config } = fixture()
     const windows = prepareWindows(config)

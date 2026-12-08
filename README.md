@@ -45,9 +45,9 @@ Curved text follows each sector's annular centerline. Choose **Outward (printed)
 
 ## Style labels, displays, and reference graphs
 
-Select a stationary cover to set label orientation for a display group or an individual window. Choose **Hidden** to leave a window unlabeled. Add and style up to four display borders from outside inward. Stroke widths and spacing use millimeters, and all display ink is clipped at the physical apertures.
+Select a stationary cover to set label orientation for a display group or an individual window. Use **Show label** independently on each object to control whether its name is printed. The editor keeps the name in its controls and simulation readouts. Add and style up to four display borders from outside inward. Stroke widths and spacing use millimeters, and all display ink is clipped at the physical apertures.
 
-Under **Document settings → Reference nodes and links**, set node fill, outline, and label orientation. Turn on **Directed link** and set its color. To show both directions, create another directed link and use **Reverse endpoints**. Add the reference graph to a print export by enabling **Reference images and graph**. Try **Built-in example → 8. Label, border, and graph styling** to explore the settings together.
+Under **Document settings → Reference nodes and links**, set node fill, outline, label orientation, and **Show label**. Turn on **Directed link** and set its color. To show both directions, create another directed link and use **Reverse endpoints**. Add the reference graph to a print export by enabling **Reference images and graph**. Try **Built-in example → 8. Label, border, and graph styling** to explore the settings together.
 
 ## Couple discs
 
